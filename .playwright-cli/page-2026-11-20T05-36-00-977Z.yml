@@ -1,0 +1,66 @@
+- generic [ref=e2]:
+  - complementary [ref=e3]:
+    - generic [ref=e5]:
+      - strong [ref=e6]: Reimbur
+      - generic [ref=e7]: 轻记报销
+    - navigation "主导航" [ref=e8]:
+      - button "首页" [ref=e9] [cursor=pointer]
+      - button "全部记录 1" [ref=e264] [cursor=pointer]:
+        - generic [ref=e21]: 全部记录
+        - generic [ref=e22]: "1"
+      - generic [ref=e23]:
+        - button "出差报销 1" [ref=e265] [cursor=pointer]:
+          - generic [ref=e30]: 出差报销
+          - generic [ref=e31]: "1"
+        - button "计日报销 0" [ref=e32] [cursor=pointer]:
+          - generic [ref=e37]: 计日报销
+          - generic [ref=e38]: "0"
+        - button "其他报销 0" [active] [ref=e39] [cursor=pointer]:
+          - generic [ref=e45]: 其他报销
+          - generic [ref=e46]: "0"
+    - generic [ref=e48]:
+      - generic [ref=e49]: 轻记每一笔，安心每一天
+      - button "设置" [ref=e50] [cursor=pointer]
+      - button "收起" [ref=e56] [cursor=pointer]
+  - complementary [ref=e197]:
+    - generic [ref=e198]:
+      - button "折叠报销记录" [ref=e199] [cursor=pointer]
+      - generic [ref=e202]:
+        - strong [ref=e203]: 其他报销
+        - generic [ref=e204]: 0 条记录
+      - button "新建报销" [ref=e205] [cursor=pointer]
+      - button "批量删除" [ref=e208] [cursor=pointer]
+    - generic [ref=e213]:
+      - searchbox "搜索名称、人员或备注" [ref=e214]
+      - generic [ref=e215]:
+        - combobox "年份筛选" [ref=e216]:
+          - option "所有年份" [selected]
+          - option "2026 年"
+        - combobox "月份筛选" [ref=e217]:
+          - option "所有月份" [selected]
+    - generic [ref=e218]:
+      - generic [ref=e1303]:
+        - button "未报销 0 条" [expanded] [ref=e1304] [cursor=pointer]:
+          - strong [ref=e1309]: 未报销
+          - generic [ref=e1310]: 0 条
+        - generic [ref=e1311]: 此分类暂无记录
+      - generic [ref=e1313]:
+        - button "待审批 0 条" [expanded] [ref=e1314] [cursor=pointer]:
+          - strong [ref=e1319]: 待审批
+          - generic [ref=e1320]: 0 条
+        - generic [ref=e1321]: 此分类暂无记录
+      - generic [ref=e1323]:
+        - button "已归档 0 条" [expanded] [ref=e1324] [cursor=pointer]:
+          - strong [ref=e1329]: 已归档
+          - generic [ref=e1330]: 0 条
+        - generic [ref=e1331]: 此分类暂无记录
+  - main [ref=e61]:
+    - generic [ref=e62]:
+      - generic [ref=e1333]:
+        - generic [ref=e1334]:
+          - generic [ref=e1335]: 其他报销
+          - heading "其他报销记录" [level=1] [ref=e1336]
+        - button "+ 新建其他报销" [ref=e1338] [cursor=pointer]
+      - generic [ref=e1340]:
+        - heading "还没有其他报销记录" [level=2] [ref=e1346]
+        - paragraph [ref=e1347]: 点击右上角按钮创建第一条记录。

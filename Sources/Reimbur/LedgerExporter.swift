@@ -4,12 +4,33 @@ import Foundation
 enum LedgerExporter {
     static let headers = ["序号", "日期", "姓名", "发票号码", "金额（元）", "报销单金额", "明细", "用途"]
 
+    struct Row: Equatable {
+        var date: String
+        var claimant: String
+        var number: String
+        var invoiceAmount: Int64
+        var reimbursementAmount: Int64
+        var detail: String
+        var purpose: String
+    }
+
     static func export(claim: Claim, to destination: URL) throws {
         let claim = claim.withPeopleAssigned.withInvoiceLedger
+        let rows = claim.invoiceLedgerRowsInTypeOrder.map { row in
+            Row(date: row.entry.date, claimant: row.entry.claimant ?? "", number: row.invoice?.number ?? "",
+                invoiceAmount: row.invoice?.amount ?? 0, reimbursementAmount: row.entry.reimbursementAmount,
+                detail: row.entry.detail, purpose: row.purpose)
+        }
+        try export(rows: rows, to: destination)
+    }
+
+    static func export(rows: [Row], to destination: URL) throws {
+        guard rows.count < 1_048_576 else { throw ReimburError("清单超过 Excel 的最大行数。") }
+        try OfficePackage.write(to: destination) { try write(rows: rows, to: $0) }
+    }
+
+    private static func write(rows: [Row], to package: URL) throws {
         let fm = FileManager.default
-        let staging = fm.temporaryDirectory.appendingPathComponent("Reimbur-ledger-\(UUID())")
-        defer { try? fm.removeItem(at: staging) }
-        let package = staging.appendingPathComponent("workbook")
         for directory in ["_rels", "xl/_rels", "xl/worksheets"] {
             try fm.createDirectory(at: package.appendingPathComponent(directory), withIntermediateDirectories: true)
         }
@@ -21,22 +42,22 @@ enum LedgerExporter {
         }
         let columns = ["A", "B", "C", "D", "E", "F", "G", "H"]
         var data = "<row r=\"1\" ht=\"26\" customHeight=\"1\">" + zip(columns, headers).map { text($0 + "1", $1, style: 1) }.joined() + "</row>"
-        for (index, row) in claim.invoiceLedgerRowsInTypeOrder.enumerated() {
+        for (index, row) in rows.enumerated() {
             let r = index + 2
-            let lineCount = max(1, Int(ceil(Double(row.entry.detail.count) / 20)), Int(ceil(Double(row.purpose.count) / 16)))
+            let lineCount = max(1, Int(ceil(Double(row.detail.count) / 20)), Int(ceil(Double(row.purpose.count) / 16)))
             data += "<row r=\"\(r)\" ht=\"\(min(300, max(24, lineCount * 15 + 6)))\" customHeight=\"1\">"
             data += number("A\(r)", String(index + 1), style: 2)
-            if let date = excelDate(row.entry.date) { data += number("B\(r)", String(date), style: 4) }
-            else { data += text("B\(r)", row.entry.date) }
-            data += text("C\(r)", row.entry.claimant ?? "")
-            data += text("D\(r)", row.invoice?.number ?? "", style: 5)
-            data += number("E\(r)", Money.input(row.invoice?.amount ?? 0))
-            data += number("F\(r)", Money.input(row.entry.reimbursementAmount))
-            data += text("G\(r)", row.entry.detail)
+            if let date = excelDate(row.date) { data += number("B\(r)", String(date), style: 4) }
+            else { data += text("B\(r)", row.date) }
+            data += text("C\(r)", row.claimant)
+            data += text("D\(r)", row.number, style: 5)
+            data += number("E\(r)", Money.input(row.invoiceAmount))
+            data += number("F\(r)", Money.input(row.reimbursementAmount))
+            data += text("G\(r)", row.detail)
             data += text("H\(r)", row.purpose)
             data += "</row>"
         }
-        let last = claim.invoiceLedgerRowsInTypeOrder.count + 1
+        let last = rows.count + 1
         let widths = [7, 14, 13, 27, 15, 15, 26, 22]
         let sheet = """
         <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -56,15 +77,6 @@ enum LedgerExporter {
             "xl/styles.xml": styles
         ]
         for (path, content) in files { try content.write(to: package.appendingPathComponent(path), atomically: true, encoding: .utf8) }
-        let archive = staging.appendingPathComponent("ledger.xlsx")
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
-        process.currentDirectoryURL = package
-        process.arguments = ["-q", "-r", archive.path, "."]
-        process.standardError = Pipe()
-        try process.run(); process.waitUntilExit()
-        guard process.terminationStatus == 0 else { throw ReimburError("报销清单导出失败，原有文件未被覆盖。") }
-        try Data(contentsOf: archive).write(to: destination, options: .atomic)
     }
 
     static func excelDate(_ key: String) -> Int? {

@@ -1,0 +1,335 @@
+- generic [ref=f30e2]:
+  - complementary [ref=f30e3]:
+    - generic [ref=f30e5]:
+      - strong [ref=f30e6]: Reimbur
+      - generic [ref=f30e7]: 轻记报销
+    - navigation "主导航" [ref=f30e8]:
+      - button "首页" [ref=f30e9] [cursor=pointer]
+      - button "全部记录 6" [active] [ref=f30e16] [cursor=pointer]:
+        - generic [ref=f30e21]: 全部记录
+        - generic [ref=f30e22]: "6"
+      - generic [ref=f30e23]:
+        - button "出差报销 5" [ref=f30e24] [cursor=pointer]:
+          - generic [ref=f30e30]: 出差报销
+          - generic [ref=f30e31]: "5"
+        - button "计日报销 1" [ref=f30e32] [cursor=pointer]:
+          - generic [ref=f30e37]: 计日报销
+          - generic [ref=f30e38]: "1"
+        - button "其他报销 0" [ref=f30e39] [cursor=pointer]:
+          - generic [ref=f30e45]: 其他报销
+          - generic [ref=f30e46]: "0"
+    - generic [ref=f30e48]:
+      - generic [ref=f30e49]: 轻记每一笔，安心每一天
+      - button "设置" [ref=f30e50] [cursor=pointer]
+      - button "收起" [ref=f30e56] [cursor=pointer]
+  - complementary [ref=f30e61]:
+    - generic [ref=f30e62]:
+      - button "折叠报销记录" [ref=f30e63] [cursor=pointer]
+      - generic [ref=f30e66]:
+        - strong [ref=f30e67]: 全部记录
+        - generic [ref=f30e68]: 6 条记录
+      - button "新建报销" [ref=f30e69] [cursor=pointer]
+      - button "批量删除" [ref=f30e72] [cursor=pointer]
+    - generic [ref=f30e77]:
+      - searchbox "搜索名称、人员或备注" [ref=f30e78]
+      - generic [ref=f30e79]:
+        - combobox "报销人筛选" [ref=f30e80]:
+          - option "所有报销人" [selected]
+          - option "崔富锋"
+          - option "胡斌"
+          - option "孙毅强"
+          - option "张仁信"
+          - option "赵文利"
+        - combobox "年份筛选" [ref=f30e81]:
+          - option "所有年份" [selected]
+          - option "2026 年"
+          - option "1970 年"
+        - combobox "月份筛选" [ref=f30e82]:
+          - option "所有月份" [selected]
+    - generic [ref=f30e83]:
+      - generic [ref=f30e84]:
+        - button "未报销 2 条" [expanded] [ref=f30e85] [cursor=pointer]:
+          - strong [ref=f30e90]: 未报销
+          - generic [ref=f30e91]: 2 条
+        - generic [ref=f30e92]:
+          - generic [ref=f30e93]:
+            - generic [ref=f30e94]:
+              - generic [ref=f30e100]: 出差报销20261118
+              - generic [ref=f30e101]: 1970-01-10
+            - generic [ref=f30e102]: ¥0.00
+            - generic [ref=f30e103]:
+              - generic [ref=f30e104]: 孙毅强·0天 · 1人 · 1笔 · 0份发票
+              - button "报销状态：未报销" [ref=f30e105] [cursor=pointer]
+          - generic [ref=f30e107]:
+            - generic [ref=f30e108]:
+              - generic [ref=f30e113]: 餐补报销20261024
+              - generic [ref=f30e114]: 2026-08-24
+            - generic [ref=f30e115]: ¥600.00
+            - generic [ref=f30e116]:
+              - generic [ref=f30e117]: 孙毅强·20天 · 1人 · 1笔 · 1份发票
+              - button "报销状态：未报销" [ref=f30e118] [cursor=pointer]
+      - generic [ref=f30e120]:
+        - button "待审批 1 条" [expanded] [ref=f30e121] [cursor=pointer]:
+          - strong [ref=f30e126]: 待审批
+          - generic [ref=f30e127]: 1 条
+        - generic [ref=f30e129]:
+          - generic [ref=f30e130]:
+            - generic [ref=f30e136]: 宁波出差报销20261112
+            - generic [ref=f30e137]: 2026-11-12
+          - generic [ref=f30e138]: ¥915.66
+          - generic [ref=f30e139]:
+            - generic [ref=f30e140]: 孙毅强·2天 · 2人 · 11笔 · 9份发票
+            - button "报销状态：待审批" [ref=f30e141] [cursor=pointer]
+      - generic [ref=f30e143]:
+        - button "已归档 3 条" [expanded] [ref=f30e144] [cursor=pointer]:
+          - strong [ref=f30e149]: 已归档
+          - generic [ref=f30e150]: 3 条
+        - generic [ref=f30e151]:
+          - generic [ref=f30e152]:
+            - generic [ref=f30e153]:
+              - generic [ref=f30e159]: 出差报销20260921
+              - generic [ref=f30e160]: 2026-09-21
+            - generic [ref=f30e161]: ¥1,954.94
+            - generic [ref=f30e162]:
+              - generic [ref=f30e163]: 崔富锋·4天 · 3人 · 19笔 · 12份发票
+              - button "报销状态：已归档" [ref=f30e164] [cursor=pointer]
+          - generic [ref=f30e166]:
+            - generic [ref=f30e167]:
+              - generic [ref=f30e173]: 出差报销20261110
+              - generic [ref=f30e174]: 2026-11-10
+            - generic [ref=f30e175]: ¥2,479.38
+            - generic [ref=f30e176]:
+              - generic [ref=f30e177]: 崔富锋·4天 · 3人 · 22笔 · 19份发票
+              - button "报销状态：已归档" [ref=f30e178] [cursor=pointer]
+          - generic [ref=f30e180]:
+            - generic [ref=f30e181]:
+              - generic [ref=f30e187]: 宁波出差报销20261024
+              - generic [ref=f30e188]: 2026-10-07
+            - generic [ref=f30e189]: ¥1,072.31
+            - generic [ref=f30e190]:
+              - generic [ref=f30e191]: 孙毅强·11天 · 1人 · 10笔 · 9份发票
+              - button "报销状态：已归档" [ref=f30e192] [cursor=pointer]
+  - main [ref=f30e194]:
+    - generic [ref=f30e195]:
+      - generic [ref=f30e196]:
+        - textbox "报销名称" [ref=f30e198]: 餐补报销20261024
+        - generic [ref=f30e199]:
+          - generic [ref=f30e200]: 已自动保存
+          - button "折叠报销记录" [ref=f30e203] [cursor=pointer]
+          - button "导入发票" [ref=f30e206] [cursor=pointer]
+          - button "导出发票" [ref=f30e210] [cursor=pointer]
+          - button "打印发票" [ref=f30e214] [cursor=pointer]
+      - generic [ref=f30e220]:
+        - generic [ref=f30e221]:
+          - generic [ref=f30e223]:
+            - generic [ref=f30e224]: 报销天数
+            - strong [ref=f30e225]: 20 天
+          - generic [ref=f30e230]:
+            - generic [ref=f30e231]: 报销总额
+            - strong [ref=f30e232]: ¥600.00
+          - generic [ref=f30e238]:
+            - generic [ref=f30e239]: 发票总额
+            - strong [ref=f30e240]: ¥527.78
+          - generic [ref=f30e246]:
+            - generic [ref=f30e247]: 发票数量
+            - strong [ref=f30e248]: 1 份
+        - generic [ref=f30e252]:
+          - generic [ref=f30e253]:
+            - generic [ref=f30e255]:
+              - heading "基本信息" [level=2] [ref=f30e256]
+              - paragraph [ref=f30e257]: 日期、报销人与费用自动关联
+            - generic [ref=f30e259]:
+              - generic [ref=f30e260]:
+                - generic [ref=f30e261]: 报销人 · 1 人
+                - generic [ref=f30e262]:
+                  - generic [ref=f30e263]:
+                    - text: 孙毅强
+                    - button "移除孙毅强" [ref=f30e264] [cursor=pointer]
+                  - textbox [ref=f30e267]
+              - generic [ref=f30e268]:
+                - generic [ref=f30e269]: 部门
+                - textbox "填写部门" [ref=f30e270]
+              - generic [ref=f30e271]:
+                - generic [ref=f30e272]: 每日单价（元）
+                - textbox [ref=f30e273]: "30.00"
+              - generic [ref=f30e274]: 20 天 × ¥30.00 = ¥600.00
+              - generic [ref=f30e276]:
+                - generic [ref=f30e277]: 用途
+                - textbox "填写计日用途" [ref=f30e278]
+              - generic [ref=f30e279]:
+                - generic [ref=f30e280]: 备注 / 报销事由
+                - textbox "填写备注信息" [ref=f30e281]
+          - generic [ref=f30e282]:
+            - generic [ref=f30e284]:
+              - heading "报销日期" [level=2] [ref=f30e285]
+              - paragraph [ref=f30e286]: 点击多选，按下即可拖动扫选；可跨月
+            - generic [ref=f30e288]:
+              - generic [ref=f30e289]:
+                - button [ref=f30e290] [cursor=pointer]
+                - strong [ref=f30e293]: 2026 年 11 月
+                - button "今天" [ref=f30e294] [cursor=pointer]
+                - button [ref=f30e295] [cursor=pointer]
+              - generic [ref=f30e298]:
+                - generic [ref=f30e299]: 一
+                - generic [ref=f30e300]: 二
+                - generic [ref=f30e301]: 三
+                - generic [ref=f30e302]: 四
+                - generic [ref=f30e303]: 五
+                - generic [ref=f30e304]: 六
+                - generic [ref=f30e305]: 日
+                - button "26" [ref=f30e306] [cursor=pointer]
+                - button "27" [ref=f30e307] [cursor=pointer]
+                - button "28" [ref=f30e308] [cursor=pointer]
+                - button "29" [ref=f30e309] [cursor=pointer]
+                - button "30" [ref=f30e310] [cursor=pointer]
+                - button "31" [ref=f30e311] [cursor=pointer]
+                - button "1" [ref=f30e312] [cursor=pointer]
+                - button "2" [ref=f30e313] [cursor=pointer]
+                - button "3" [ref=f30e314] [cursor=pointer]
+                - button "4" [ref=f30e315] [cursor=pointer]
+                - button "5" [ref=f30e316] [cursor=pointer]
+                - button "6" [ref=f30e317] [cursor=pointer]
+                - button "7" [ref=f30e318] [cursor=pointer]
+                - button "8" [ref=f30e319] [cursor=pointer]
+                - button "9" [ref=f30e320] [cursor=pointer]
+                - button "10" [ref=f30e321] [cursor=pointer]
+                - button "11" [ref=f30e322] [cursor=pointer]
+                - button "12" [ref=f30e323] [cursor=pointer]
+                - button "13" [ref=f30e324] [cursor=pointer]
+                - button "14" [ref=f30e325] [cursor=pointer]
+                - button "15" [ref=f30e326] [cursor=pointer]
+                - button "16" [ref=f30e327] [cursor=pointer]
+                - button "17" [ref=f30e328] [cursor=pointer]
+                - button "18" [ref=f30e329] [cursor=pointer]
+                - button "19" [ref=f30e330] [cursor=pointer]
+                - button "20" [ref=f30e331] [cursor=pointer]
+                - button "21" [ref=f30e332] [cursor=pointer]
+                - button "22" [ref=f30e333] [cursor=pointer]
+                - button "23" [ref=f30e334] [cursor=pointer]
+                - button "24" [ref=f30e335] [cursor=pointer]
+                - button "25" [ref=f30e336] [cursor=pointer]
+                - button "26" [ref=f30e337] [cursor=pointer]
+                - button "27" [ref=f30e338] [cursor=pointer]
+                - button "28" [ref=f30e339] [cursor=pointer]
+                - button "29" [ref=f30e340] [cursor=pointer]
+                - button "30" [ref=f30e341] [cursor=pointer]
+                - button "1" [ref=f30e342] [cursor=pointer]
+                - button "2" [ref=f30e343] [cursor=pointer]
+                - button "3" [ref=f30e344] [cursor=pointer]
+                - button "4" [ref=f30e345] [cursor=pointer]
+                - button "5" [ref=f30e346] [cursor=pointer]
+                - button "6" [ref=f30e347] [cursor=pointer]
+              - generic [ref=f30e348]:
+                - generic [ref=f30e349]: 已选：20 天 · 2026-08-24 至 2026-11-17
+                - combobox "快捷选择日期" [ref=f30e350]:
+                  - option "快捷选择" [selected]
+                  - option "选择本月工作日"
+                  - option "选择整月"
+                  - option "清空所有日期"
+        - generic [ref=f30e351]:
+          - generic [ref=f30e352]:
+            - generic [ref=f30e353]:
+              - heading "报销单" [level=2] [ref=f30e354]
+              - paragraph [ref=f30e355]: 填写日期、用途、大写金额、制单及领款人；打印时排在本记录发票上方
+            - generic [ref=f30e356]:
+              - button "预览报销单" [ref=f30e357] [cursor=pointer]
+              - button "上传图片" [ref=f30e363] [cursor=pointer]
+          - generic [ref=f30e367]: 支持 PNG、JPEG、HEIC、TIFF、BMP、GIF；按上传顺序导出。
+        - generic [ref=f30e369]:
+          - generic [ref=f30e370]:
+            - generic [ref=f30e371]:
+              - heading "报销清单" [level=2] [ref=f30e372]
+              - paragraph [ref=f30e373]: 发票与费用逐行核对，报销总额与发票金额独立统计
+            - generic [ref=f30e374]:
+              - button "批量操作" [ref=f30e375] [cursor=pointer]
+              - button "导出" [ref=f30e376] [cursor=pointer]
+          - generic [ref=f30e380]:
+            - table [ref=f30e382]:
+              - rowgroup [ref=f30e394]:
+                - row [ref=f30e395]:
+                  - columnheader "序号" [ref=f30e396]
+                  - columnheader "日期 ↕" [ref=f30e399]:
+                    - button "日期 ↕" [ref=f30e400] [cursor=pointer]:
+                      - text: 日期
+                      - generic [ref=f30e401]: ↕
+                  - columnheader "报销人 ↕" [ref=f30e403]:
+                    - button "报销人 ↕" [ref=f30e404] [cursor=pointer]:
+                      - text: 报销人
+                      - generic [ref=f30e405]: ↕
+                  - columnheader "发票号码 ↕" [ref=f30e407]:
+                    - button "发票号码 ↕" [ref=f30e408] [cursor=pointer]:
+                      - text: 发票号码
+                      - generic [ref=f30e409]: ↕
+                  - columnheader "发票 ↕" [ref=f30e411]:
+                    - button "发票 ↕" [ref=f30e412] [cursor=pointer]:
+                      - text: 发票
+                      - generic [ref=f30e413]: ↕
+                  - columnheader "发票金额（元） ↕" [ref=f30e415]:
+                    - button "发票金额（元） ↕" [ref=f30e416] [cursor=pointer]:
+                      - text: 发票金额（元）
+                      - generic [ref=f30e417]: ↕
+                  - columnheader "报销单金额（元） ↕" [ref=f30e419]:
+                    - button "报销单金额（元） ↕" [ref=f30e420] [cursor=pointer]:
+                      - text: 报销单金额（元）
+                      - generic [ref=f30e421]: ↕
+                  - columnheader "明细 ↕" [ref=f30e423]:
+                    - button "明细 ↕" [ref=f30e424] [cursor=pointer]:
+                      - text: 明细
+                      - generic [ref=f30e425]: ↕
+                  - columnheader "用途 ↕" [ref=f30e427]:
+                    - button "用途 ↕" [ref=f30e428] [cursor=pointer]:
+                      - text: 用途
+                      - generic [ref=f30e429]: ↕
+                  - columnheader "操作" [ref=f30e431]
+              - rowgroup [ref=f30e434]:
+                - row [ref=f30e435]:
+                  - cell "1" [ref=f30e436]
+                  - cell [ref=f30e437]:
+                    - textbox [ref=f30e438]: 2026-08-24
+                  - cell "孙毅强" [ref=f30e439]:
+                    - combobox [ref=f30e440]:
+                      - option "未填写"
+                      - option "孙毅强" [selected]
+                  - cell [ref=f30e441]:
+                    - textbox [ref=f30e442]: "26352000002607399166"
+                  - cell [ref=f30e443]:
+                    - button "孙毅强26352000002607399166.pdf" [ref=f30e444] [cursor=pointer]
+                  - cell [ref=f30e450]:
+                    - textbox [ref=f30e451]: "527.78"
+                  - cell [ref=f30e452]:
+                    - textbox [ref=f30e453]: "527.78"
+                  - cell [ref=f30e454]:
+                    - textbox [ref=f30e455]: 住宿
+                  - cell "计日报销" [ref=f30e456]
+                  - cell [ref=f30e457]:
+                    - generic [ref=f30e458]:
+                      - button "复制行" [ref=f30e459] [cursor=pointer]
+                      - button "上传发票" [ref=f30e463] [cursor=pointer]
+                      - button "删除行" [ref=f30e466] [cursor=pointer]
+            - generic [ref=f30e471]:
+              - generic [ref=f30e472]: 1 行 · 1 份发票
+              - generic [ref=f30e473]:
+                - text: 票面合计
+                - strong [ref=f30e474]: ¥527.78
+              - generic [ref=f30e475]:
+                - text: 报销单金额合计
+                - strong [ref=f30e476]: ¥527.78
+              - generic [ref=f30e477]:
+                - text: 差额
+                - strong [ref=f30e478]: ¥72.22
+            - generic [ref=f30e479]:
+              - generic [ref=f30e480]: 共 1 条
+              - generic [ref=f30e481]:
+                - text: 每页
+                - combobox "选择每页数量" [ref=f30e482]:
+                  - option "5" [selected]
+                  - option "10"
+                  - option "20"
+                  - option "50"
+                  - option "100"
+                - text: 条
+              - spinbutton "输入每页数量" [ref=f30e483]: "5"
+              - button "上一页" [disabled]
+              - generic [ref=f30e484]: 第 1 / 1 页
+              - button "下一页" [disabled]
+        - generic [ref=f30e485]: 修改自动保存至本机 · 发票金额自动识别，可手动修改 · 发票数量按文件计

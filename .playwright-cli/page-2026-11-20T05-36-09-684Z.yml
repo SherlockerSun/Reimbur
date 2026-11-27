@@ -1,0 +1,139 @@
+- generic [ref=e2]:
+  - complementary [ref=e3]:
+    - generic [ref=e5]:
+      - strong [ref=e6]: Reimbur
+      - generic [ref=e7]: 轻记报销
+    - navigation "主导航" [ref=e8]:
+      - button "首页" [ref=e9] [cursor=pointer]
+      - button "全部记录 2" [ref=e1348] [cursor=pointer]:
+        - generic [ref=e21]: 全部记录
+        - generic [ref=e22]: "2"
+      - generic [ref=e23]:
+        - button "出差报销 1" [ref=e265] [cursor=pointer]:
+          - generic [ref=e30]: 出差报销
+          - generic [ref=e31]: "1"
+        - button "计日报销 0" [ref=e32] [cursor=pointer]:
+          - generic [ref=e37]: 计日报销
+          - generic [ref=e38]: "0"
+        - button "其他报销 1" [ref=e1349] [cursor=pointer]:
+          - generic [ref=e45]: 其他报销
+          - generic [ref=e46]: "1"
+    - generic [ref=e48]:
+      - generic [ref=e49]: 轻记每一笔，安心每一天
+      - button "设置" [ref=e50] [cursor=pointer]
+      - button "收起" [ref=e56] [cursor=pointer]
+  - complementary [ref=e197]:
+    - generic [ref=e198]:
+      - button "折叠报销记录" [ref=e199] [cursor=pointer]
+      - generic [ref=e202]:
+        - strong [ref=e203]: 其他报销
+        - generic [ref=e204]: 1 条记录
+      - button "新建报销" [ref=e205] [cursor=pointer]
+      - button "批量删除" [ref=e208] [cursor=pointer]
+    - generic [ref=e213]:
+      - searchbox "搜索名称、人员或备注" [ref=e214]
+      - generic [ref=e215]:
+        - combobox "年份筛选" [ref=e216]:
+          - option "所有年份" [selected]
+          - option "2026 年"
+        - combobox "月份筛选" [ref=e217]:
+          - option "所有月份" [selected]
+    - generic [ref=e218]:
+      - generic [ref=e1352]:
+        - button "未报销 1 条" [expanded] [ref=e1353] [cursor=pointer]:
+          - strong [ref=e1358]: 未报销
+          - generic [ref=e1359]: 1 条
+        - generic [ref=e1361]:
+          - generic [ref=e1362]:
+            - generic [ref=e1363]: 其他
+            - generic [ref=e1369]: 其他报销20261120
+            - generic [ref=e1370]: 2026-11-20
+          - generic [ref=e1371]: ¥0.00
+          - generic [ref=e1372]:
+            - generic [ref=e1373]: 未填写·1人 · 0笔 · 0份发票
+            - button "报销状态：未报销" [ref=e1374] [cursor=pointer]
+      - generic [ref=e1376]:
+        - button "待审批 0 条" [expanded] [ref=e1377] [cursor=pointer]:
+          - strong [ref=e1382]: 待审批
+          - generic [ref=e1383]: 0 条
+        - generic [ref=e1384]: 此分类暂无记录
+      - generic [ref=e1386]:
+        - button "已归档 0 条" [expanded] [ref=e1387] [cursor=pointer]:
+          - strong [ref=e1392]: 已归档
+          - generic [ref=e1393]: 0 条
+        - generic [ref=e1394]: 此分类暂无记录
+  - main [ref=e61]:
+    - generic [ref=e62]:
+      - generic [ref=e1396]:
+        - textbox "报销名称" [ref=e1398]: 其他报销20261120
+        - generic [ref=e1399]:
+          - generic [ref=e1400]: 已自动保存
+          - button "折叠报销记录" [ref=e1403] [cursor=pointer]
+          - button "导入发票" [ref=e1406] [cursor=pointer]
+          - button "导出发票" [ref=e1410] [cursor=pointer]
+          - button "打印发票" [ref=e1414] [cursor=pointer]
+      - generic [ref=e1420]:
+        - generic [ref=e1421]:
+          - generic [ref=e1423]:
+            - generic [ref=e1424]: 报销总额
+            - strong [ref=e1425]: ¥0.00
+          - generic [ref=e1431]:
+            - generic [ref=e1432]: 发票总额
+            - strong [ref=e1433]: ¥0.00
+          - generic [ref=e1439]:
+            - generic [ref=e1440]: 发票数量
+            - strong [ref=e1441]: 0 份
+        - generic [ref=e1445]:
+          - generic [ref=e1447]:
+            - heading "基本信息" [level=2] [ref=e1448]
+            - paragraph [ref=e1449]: 报销人与用途
+          - generic [ref=e1451]:
+            - generic [ref=e1452]:
+              - generic [ref=e1453]: 报销人 · 0 人
+              - textbox "输入姓名后回车" [ref=e1455]
+            - generic [ref=e1456]:
+              - generic [ref=e1457]: 部门
+              - textbox "填写部门" [ref=e1458]
+            - generic [ref=e1459]:
+              - generic [ref=e1460]: 报销总额（元）
+              - textbox [ref=e1461]: "0.00"
+            - generic [ref=e1462]: 其他报销没有日期和每日单价，报销总额单独填写；发票清单只统计发票。
+            - generic [ref=e1464]:
+              - generic [ref=e1465]: 用途
+              - textbox "填写用途，应用至清单每一行" [ref=e1466]
+            - generic [ref=e1467]:
+              - generic [ref=e1468]: 备注 / 报销事由
+              - textbox "填写备注信息" [ref=e1469]
+        - generic [ref=e1470]:
+          - generic [ref=e1471]:
+            - generic [ref=e1472]:
+              - heading "报销单" [level=2] [ref=e1473]
+              - paragraph [ref=e1474]: 填写日期、用途、大写金额、制单及领款人；打印时排在本记录发票上方
+            - generic [ref=e1475]:
+              - button "预览报销单" [ref=e1476] [cursor=pointer]
+              - button "上传图片" [ref=e1482] [cursor=pointer]
+          - generic [ref=e1486]: 支持 PNG、JPEG、HEIC、TIFF、BMP、GIF；按上传顺序导出。
+        - generic [ref=e1488]:
+          - generic [ref=e1489]:
+            - generic [ref=e1490]:
+              - heading "报销清单" [level=2] [ref=e1491]
+              - paragraph [ref=e1492]: 发票与费用逐行核对，报销总额与发票金额独立统计
+            - generic [ref=e1493]:
+              - button "批量操作" [ref=e1494] [cursor=pointer]
+              - button "导出" [ref=e1495] [cursor=pointer]
+          - generic [ref=e1499]:
+            - generic [ref=e1501]:
+              - heading "暂无发票" [level=3] [ref=e1507]
+              - paragraph [ref=e1508]: 点击右上角“导入发票”，支持一次选择多个 PDF。
+            - generic [ref=e1509]:
+              - generic [ref=e1510]: 0 行 · 0 份发票
+              - generic [ref=e1511]:
+                - text: 票面合计
+                - strong [ref=e1512]: ¥0.00
+              - generic [ref=e1513]:
+                - text: 报销单金额合计
+                - strong [ref=e1514]: ¥0.00
+              - generic [ref=e1515]:
+                - text: 差额
+                - strong [ref=e1516]: ¥0.00
+        - generic [ref=e1517]: 修改自动保存至本机 · 发票金额自动识别，可手动修改 · 发票数量按文件计

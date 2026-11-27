@@ -17,7 +17,7 @@ struct PeriodPicker: View {
                 Text("所有月份").tag(0)
                 ForEach(1...12, id: \.self) { Text("\($0) 月").tag($0) }
             }.labelsHidden().frame(width: 88)
-        }.font(.system(size: 11)).help("出差、计日按首个报销日期筛选；其他及未选日期的记录按创建日期筛选")
+        }.font(.system(size: 11)).help("出差、计日按首个报销日期筛选；抵扣及未选日期的记录按创建日期筛选")
     }
 }
 
@@ -76,7 +76,7 @@ struct DashboardView: View {
                     }.frame(width: 330)
                 }
                 Card {
-                    SectionLabel(title: "分类统计", subtitle: "出差、计日按首个报销日；其他及未选日期的记录按创建日")
+                    SectionLabel(title: "分类统计", subtitle: "出差、计日按首个报销日；抵扣及未选日期的记录按创建日")
                     ForEach(ClaimKind.allCases) { kind in
                         let items = records.filter { $0.kind == kind }
                         HStack {

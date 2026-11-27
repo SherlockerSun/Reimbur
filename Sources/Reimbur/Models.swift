@@ -11,7 +11,7 @@ enum ClaimKind: String, Codable, CaseIterable, Identifiable {
     var displayName: String {
         switch self {
         case .meal: return "计日"
-        case .allowance: return "其他"
+        case .allowance: return "抵扣"
         default: return rawValue
         }
     }
@@ -33,7 +33,7 @@ enum ExpenseKind: String, Codable, CaseIterable, Identifiable, Hashable {
     var displayName: String {
         switch self {
         case .meal: return "计日"
-        case .allowance: return "其他"
+        case .allowance: return "抵扣"
         default: return rawValue
         }
     }
@@ -83,6 +83,10 @@ enum DayKey {
     static func string(_ date: Date) -> String {
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)
+    }
+    static func chineseDisplay(_ key: String) -> String {
+        let parts = key.split(separator: "-")
+        return parts.count == 3 ? "\(parts[0])年\(parts[1])月\(parts[2])日" : key
     }
     static func date(_ key: String) -> Date? {
         let parts = key.split(separator: "-").compactMap { Int($0) }

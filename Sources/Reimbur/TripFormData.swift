@@ -16,9 +16,8 @@ struct TripFormData {
     var person: PersonBreakdown?
     var expenses: [Expense]
     var legs: [Expense]
-    var subsidies: [Int: Int64] = [:]
     var otherCosts: [OtherCost] = []
-    var rowCount: Int = 7
+    var rowCount: Int { max(7, max(legs.count, otherCosts.count)) }
     var name: String {
         if let person { return person.name }
         var names = claim.travelerNames ?? []
@@ -27,10 +26,9 @@ struct TripFormData {
     }
     var total: Int64 { expenses.reduce(0) { $0 + $1.total(in: claim) } }
     var fare: Int64 { legs.reduce(0) { $0 + $1.total(in: claim) } }
-    var subsidy: Int64 { subsidies.values.reduce(0, +) }
+    var subsidy: Int64 { expenses.filter { $0.kind == .subsidy }.reduce(0) { $0 + $1.total(in: claim) } }
     var otherTotal: Int64 { otherCosts.reduce(0) { $0 + $1.amount } }
     var invoiceCount: Int { expenses.reduce(0) { $0 + $1.invoices.count } }
-    var dates: Set<String> { person?.dates(in: claim) ?? claim.reimbursementDates }
 
     init(claim: Claim, person: PersonBreakdown? = nil) {
         self.claim = claim
@@ -70,28 +68,6 @@ struct TripFormData {
         }
         otherCosts = [cost("行李费", kind: nil), cost("市内车费", kind: .taxi), cost("住宿费", kind: .hotel),
                       cost("邮电费", kind: nil), cost("不买卧铺补贴", kind: nil)]
-        // A subsidy date block belongs on its return leg where one is recorded.
-        // Unmatched blocks receive their own blank travel row, never an invented route.
-        var extra = legs.count
-        for expense in expenses where expense.kind == .subsidy {
-            let days = (expense.dates ?? claim.dates).sorted()
-            var blocks: [[String]] = []
-            for day in days {
-                if let last = blocks.last?.last, let date = DayKey.date(last),
-                   let next = DayKey.calendar.date(byAdding: .day, value: 1, to: date), DayKey.string(next) == day {
-                    blocks[blocks.count - 1].append(day)
-                } else { blocks.append([day]) }
-            }
-            for block in blocks {
-                let amount = expense.unitPrice * Int64(block.count) * Int64(expense.claimant == nil ? claim.travelerCount : 1)
-                guard amount != 0 else { continue }
-                let index: Int
-                if let end = block.last, let matching = legs.lastIndex(where: { String(($0.departureTime ?? "").prefix(10)) == end }) { index = matching }
-                else { index = extra; extra += 1 }
-                subsidies[index, default: 0] += amount
-            }
-        }
-        rowCount = max(7, max(extra, max(legs.count, otherCosts.count)))
     }
     static func momentParts(_ value: String?, place: String) -> [String] {
         guard let date = RailMoment.date(value) else { return ["", "", "", place] }

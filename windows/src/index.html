@@ -4,18 +4,21 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
-  <title>Reimbur · 轻记报销</title>
+  <title>Reimbur</title>
   <link rel="icon" href="../assets/icon.svg">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <header class="app-titlebar" id="app-titlebar" hidden>
+    <img src="../assets/icon.png" alt="">
+    <span>Reimbur</span>
+  </header>
   <div id="app" class="app-shell">
     <aside id="sidebar" class="sidebar">
       <div class="brand">
-        <div class="brand-mark">报</div>
+        <div class="brand-mark" role="img" aria-label="Reimbur">R</div>
         <div>
           <strong>Reimbur</strong>
-          <span>轻记报销</span>
         </div>
       </div>
 
@@ -25,10 +28,10 @@
         </button>
         <button class="nav-item" data-view="records"><span class="nav-icon" data-ui-icon="inbox"></span><span class="nav-text">全部记录</span><span class="nav-count" id="count-all">0</span></button>
         <div class="nav-group">
-          <div class="nav-caption">报销类型</div>
           <button class="nav-item kind-item" data-kind="出差"><span class="nav-icon kind-icon trip" data-ui-icon="briefcase"></span><span class="nav-text">出差报销</span><span class="nav-count" id="count-出差">0</span></button>
-          <button class="nav-item kind-item" data-kind="餐补"><span class="nav-icon kind-icon meal" data-ui-icon="utensils"></span><span class="nav-text">餐补报销</span><span class="nav-count" id="count-餐补">0</span></button>
-          <button class="nav-item kind-item" data-kind="补助"><span class="nav-icon kind-icon allowance" data-ui-icon="banknote"></span><span class="nav-text">补贴报销</span><span class="nav-count" id="count-补助">0</span></button>
+          <button class="nav-item kind-item" data-kind="餐补"><span class="nav-icon kind-icon meal" data-ui-icon="calendar"></span><span class="nav-text">计日报销</span><span class="nav-count" id="count-餐补">0</span></button>
+          <button class="nav-item kind-item" data-kind="补助"><span class="nav-icon kind-icon allowance" data-ui-icon="banknote"></span><span class="nav-text">抵扣报销</span><span class="nav-count" id="count-补助">0</span></button>
+          <button class="nav-item" data-view="utilities"><span class="nav-icon" data-ui-icon="tools"></span><span class="nav-text">常用工具</span></button>
         </div>
       </nav>
 
@@ -41,41 +44,57 @@
     </aside>
 
     <aside class="record-section" id="record-section">
-      <div class="record-heading">
-        <button id="records-toggle" class="icon-button" data-ui-icon="chevronDown" title="折叠报销记录"></button>
-        <div><strong>全部记录</strong><span id="record-summary">0 条记录</span></div>
-        <button id="record-new" class="icon-button" data-action="record-new" title="新建报销" aria-label="新建报销" data-ui-icon="plus"></button>
-        <button id="batch-toggle" class="icon-button" data-ui-icon="trash" title="批量删除"></button>
-      </div>
-      <div class="record-filters">
-        <input id="record-search" type="search" placeholder="搜索名称、人员或备注">
-        <div class="inline-filters">
-          <select id="status-filter" aria-label="状态筛选">
-            <option value="">全部状态</option><option>未报销</option><option>待审批</option><option>已归档</option>
-          </select>
-          <select id="record-year-filter" aria-label="年份筛选"><option value="0">所有年份</option></select>
-          <select id="record-month-filter" aria-label="月份筛选"><option value="0">所有月份</option></select>
+      <div class="record-panel">
+        <div class="record-heading">
+          <div><strong>全部记录</strong><span id="record-summary">0 条记录</span></div>
+          <button id="record-new" class="icon-button" data-action="record-new" title="新建报销" aria-label="新建报销" data-ui-icon="plus"></button>
+          <button id="batch-toggle" class="icon-button" data-ui-icon="trash" title="批量删除"></button>
         </div>
+        <div class="record-filters">
+          <input id="record-search" type="search" placeholder="搜索名称、人员或备注">
+          <div class="inline-filters">
+            <select id="record-year-filter" aria-label="年份筛选"><option value="0">所有年份</option></select>
+            <select id="record-month-filter" aria-label="月份筛选"><option value="0">所有月份</option></select>
+          </div>
+        </div>
+        <div class="batch-bar hidden" id="batch-bar">
+          <button class="btn" id="select-all" data-action="select-all">全选</button>
+          <button class="btn danger" id="delete-checked" data-action="delete-checked">删除 0 条</button>
+          <button class="btn" data-action="toggle-batch">完成</button>
+        </div>
+        <div class="record-list" id="record-list"></div>
       </div>
-      <div class="batch-bar hidden" id="batch-bar">
-        <label><input type="checkbox" id="select-all"> 全选</label>
-        <button class="danger-text" id="delete-checked">删除选中</button>
-      </div>
-      <div class="record-list" id="record-list"></div>
     </aside>
 
     <main class="workspace">
-      <button id="records-reopen" class="records-reopen hidden" data-ui-icon="panelLeft" title="展开报销记录" aria-label="展开报销记录"></button>
+      <button id="records-panel-toggle" class="records-panel-toggle hidden" data-ui-icon="panelLeft" aria-controls="record-section" title="折叠报销记录" aria-label="折叠报销记录"></button>
       <div id="main-content" class="main-content"></div>
     </main>
   </div>
 
   <div id="modal-backdrop" class="modal-backdrop hidden"></div>
   <div id="modal-root" class="modal-root hidden" role="dialog" aria-modal="true"></div>
+  <dialog id="close-confirmation" class="close-confirmation" role="alertdialog" aria-labelledby="close-confirmation-title" aria-describedby="close-confirmation-question close-confirmation-description">
+    <header class="close-confirmation-header">
+      <h2 id="close-confirmation-title">关闭确认</h2>
+      <button type="button" class="btn icon-only close-confirmation-dismiss" data-close-confirmation="cancel" data-ui-icon="close" aria-label="取消关闭"></button>
+    </header>
+    <div class="close-confirmation-message">
+      <h3 id="close-confirmation-question">确定要关闭 Reimbur 吗？</h3>
+      <p id="close-confirmation-description">关闭前会保存当前修改，报销记录保存在本机。</p>
+      <p id="close-confirmation-status" role="status" hidden></p>
+    </div>
+    <footer class="confirmation-actions">
+      <button type="button" class="btn" data-close-confirmation="cancel" autofocus>取消</button>
+      <button type="button" class="btn primary" data-close-confirmation="close">确认</button>
+    </footer>
+  </dialog>
+  <div id="export-progress" class="export-progress hidden" role="status"><div><div class="spinner" aria-hidden="true"></div><span>正在整理附件并导出…</span></div></div>
   <div id="toast" class="toast hidden"></div>
 
   <script src="core.js"></script>
   <script src="vendor/pdf.min.js"></script>
+  <script src="utility-tools.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

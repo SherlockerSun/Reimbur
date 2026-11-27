@@ -1,6 +1,6 @@
-# Reimbur 轻记报销
+# Reimbur
 
-一款支持 macOS 与 Windows 的本地报销管理软件，支持出差、餐补和补贴报销。记录与附件保存在本机，可离线使用。
+一款支持 macOS 与 Windows 的本地报销管理软件，支持出差报销、计日报销和抵扣报销。记录与附件保存在本机，可离线使用。
 
 [下载安装包](https://github.com/SherlockerSun/Reimbur/releases/latest) · [提交问题](https://github.com/SherlockerSun/Reimbur/issues)
 
@@ -50,7 +50,7 @@
 
 ### Windows
 
-支持 **Windows 10/11 x64**。下载 `Reimbur-2.0.0-Windows-x64-Setup.exe` 后运行安装程序，可自行选择安装目录。Windows 版同样使用本地 SQLite 数据库，数据默认保存在 `%APPDATA%\Reimbur`。
+支持 **Windows 10/11 x64**。运行 `Reimbur-<版本号>-Windows-x64-Setup.exe` 可自行选择安装目录。Windows 版同样使用本地 SQLite 数据库，数据默认保存在 `%APPDATA%\Reimbur`。
 
 ## 主要功能
 
@@ -102,6 +102,19 @@
 
 发票数量按文件计算，多页 PDF 计一份。行程单与报销单图片不计入发票数量或金额。macOS 与 Windows 均支持本地识别扫描件和发票图片；Windows 使用内置离线中文 OCR，首次识别会稍慢且不会上传文件。自动识别结果支持人工修正。
 
+## 常用工具（macOS）
+
+左侧「抵扣报销」下方的「常用工具」可以批量处理文件，无需创建报销记录。点击工具会弹出操作窗口，可以添加文件、调整顺序和选择保存位置。
+
+- 图片转PDF：每张图片生成一份单页 PDF。
+- PDF转WORD：批量将每个 PDF 另存为独立的 `.docx`。默认按原顺序保存整页外观。选「提取文字」可将 PDF 自带的文字转成可编辑段落，扫描页以图片保留。
+- 合并打印文档：按附件原顺序合并 Reimbur 导出的 `.docx`，每页上下各排一张。
+- 合并报销清单：合并 Reimbur 导出的 `.xlsx`，只保留一次表头并重新编号。
+- 重命名发票：输入报销人姓名，按姓名加发票号码另存副本；打车行程单追加 `_1`。
+- 生成打印文档：批量把 PDF 和图片生成 Word 打印文档，每页上下各一张，识别为火车票的每页排两份。
+- 文档追加发票：选择一份 `.docx`，批量追加 PDF 或图片发票。Reimbur 打印文档优先使用末页的下半页空位，普通 Word 文档从新页追加。默认另存为「原文件名-追加.docx」，保留原文档。
+- 生成报销清单：从 PDF 和图片读取发票号码、金额和日期，生成 Excel；打车行程单不计入清单。报销人和用途可选填，未识别的日期使用指定日期。
+
 ## 设置与数据备份
 
 左下角“设置”（`⌘,`）支持默认报销人、部门、出差事由、出差补助与餐补单价、附件命名规则、启动页面、菜单文字，以及全部记录的发票打印。
@@ -122,7 +135,7 @@ swift run Reimbur
 
 # 构建应用
 ./scripts/build-app.sh
-open dist/Reimbur-v3.0.0-macOS-arm64.dmg
+open dist/Reimbur-v3.0.1-macOS-arm64.dmg
 
 # 指定 Apple Silicon 架构
 REIMBUR_BUILD_ARCH=arm64 ./scripts/build-app.sh
@@ -145,6 +158,6 @@ npm run verify
 npm run pack:win
 ```
 
-安装包输出到 `dist/windows/`。
+安装包默认输出到仓库根目录的 `dist/`。手动打包和设置版本号的方法见[打包说明文档](Resources/打包说明文档.md#将-windows-版改为指定版本)。
 
 安装包使用本机构建签名，尚未进行 Apple Developer ID 或 Windows 代码签名，Windows SmartScreen 可能显示未识别发布者提示。软件不提供云同步或发票验真服务。

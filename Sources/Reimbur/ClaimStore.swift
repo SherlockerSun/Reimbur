@@ -3,118 +3,10 @@ import SwiftUI
 import PDFKit
 import UniformTypeIdentifiers
 
-private final class ImportProgressBar: NSView {
-    var value: Double = 0 { didSet { needsDisplay = true } }
-    var completed = false { didSet { needsDisplay = true } }
-    var failed = false { didSet { needsDisplay = true } }
-    override func draw(_ dirtyRect: NSRect) {
-        let track = bounds.insetBy(dx: 0, dy: 1)
-        NSColor.systemGray.withAlphaComponent(0.16).setFill()
-        NSBezierPath(roundedRect: track, xRadius: track.height / 2, yRadius: track.height / 2).fill()
-        let fill = CGRect(x: track.minX, y: track.minY, width: track.width * min(max(value, 0), 1), height: track.height)
-        (failed ? NSColor.systemRed : completed ? NSColor.systemGreen : NSColor.systemBlue).setFill()
-        NSBezierPath(roundedRect: fill, xRadius: track.height / 2, yRadius: track.height / 2).fill()
-    }
-}
-
-private final class ClaimantImportPanelController: NSObject, NSWindowDelegate {
-    let panel: NSPanel
-    var onUpload: ((String) -> Void)?
-    var onCancel: (() -> Void)?
-    private let popup: NSComboBox
-    private let progress: ImportProgressBar
-    private let status: NSTextField
-
-    init(names: [String], kind: ClaimKind) {
-        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 470, height: 300),
-                        styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        popup = NSComboBox(frame: NSRect(x: 36, y: 165, width: 398, height: 28))
-        progress = ImportProgressBar(frame: NSRect(x: 36, y: 132, width: 398, height: 8))
-        status = NSTextField(labelWithString: "")
-        super.init()
-        panel.delegate = self
-        panel.title = "上传发票"
-        panel.isFloatingPanel = true
-        panel.level = .modalPanel
-        panel.hidesOnDeactivate = false
-        panel.hasShadow = true
-        panel.backgroundColor = .windowBackgroundColor
-
-        let content = NSView(frame: NSRect(x: 0, y: 0, width: 470, height: 300))
-        let title = NSTextField(labelWithString: "上传发票")
-        title.font = .systemFont(ofSize: 20, weight: .semibold)
-        title.frame = NSRect(x: 36, y: 235, width: 398, height: 28)
-        let detail = NSTextField(labelWithString: "本次导入的发票将归入所选报销人。")
-        detail.font = .systemFont(ofSize: 13)
-        detail.textColor = .secondaryLabelColor
-        detail.lineBreakMode = .byWordWrapping
-        detail.maximumNumberOfLines = 2
-        detail.frame = NSRect(x: 36, y: 185, width: 398, height: 42)
-        popup.isEditable = true
-        popup.addItems(withObjectValues: names)
-        popup.stringValue = names.first ?? ""
-        popup.font = .systemFont(ofSize: 13)
-        popup.toolTip = "输入或选择报销人"
-        status.font = .systemFont(ofSize: 12)
-        status.textColor = .secondaryLabelColor
-        status.frame = NSRect(x: 36, y: 102, width: 398, height: 22)
-        status.isHidden = true
-        progress.isHidden = true
-        let upload = NSButton(title: "选择文件", target: self, action: #selector(uploadAction))
-        upload.bezelStyle = .rounded
-        upload.keyEquivalent = "\r"
-        upload.frame = NSRect(x: 234, y: 20, width: 96, height: 32)
-        let cancel = NSButton(title: "完成", target: self, action: #selector(cancelAction))
-        cancel.bezelStyle = .rounded
-        cancel.frame = NSRect(x: 338, y: 20, width: 96, height: 32)
-
-        [title, detail, popup, progress, status, cancel, upload].forEach { content.addSubview($0) }
-        panel.contentView = content
-        panel.center()
-    }
-
-    var selectedClaimant: String { popup.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
-    func setNames(_ names: [String]) {
-        let current = popup.stringValue
-        popup.removeAllItems()
-        popup.addItems(withObjectValues: names)
-        popup.stringValue = current
-    }
-    func beginProgress() {
-        progress.value = 0.06; progress.completed = false; progress.failed = false; progress.isHidden = false
-        status.stringValue = "正在识别并整理发票…"; status.textColor = .secondaryLabelColor; status.isHidden = false
-        panel.displayIfNeeded()
-    }
-    func updateProgress(_ value: Double) {
-        progress.value = value
-        panel.displayIfNeeded()
-        RunLoop.current.run(until: Date().addingTimeInterval(0.004))
-    }
-    func completeProgress(message: String) {
-        progress.value = 1; progress.completed = true; progress.failed = false
-        status.stringValue = message; status.textColor = .systemGreen; status.isHidden = false
-        panel.displayIfNeeded()
-    }
-    func failProgress(message: String) {
-        progress.completed = false; progress.failed = true; progress.isHidden = false
-        status.stringValue = message; status.textColor = .systemRed; status.isHidden = false
-        panel.displayIfNeeded()
-    }
-    @objc private func uploadAction() {
-        let value = selectedClaimant
-        guard !value.isEmpty else {
-            status.stringValue = "请先填写或选择报销人"
-            status.textColor = .systemRed; status.isHidden = false
-            progress.isHidden = true
-            return
-        }
-        onUpload?(value)
-    }
-    @objc private func cancelAction() { onCancel?() }
-    func windowShouldClose(_ sender: NSWindow) -> Bool { onCancel?(); return false }
-}
-
 @MainActor final class ClaimStore: ObservableObject {
+    private static let imageTypes = InvoiceFileTypes.images
+    private static let invoiceTypes = InvoiceFileTypes.invoices
+
     @Published private(set) var claims: [Claim] = []
     @Published var errorMessage: String?
     @Published private(set) var ready = false
@@ -258,17 +150,22 @@ private final class ClaimantImportPanelController: NSObject, NSWindowDelegate {
 
     func importFiles(_ sources: [URL], into claim: Claim, expenseID: UUID?, role: ExpenseAttachmentRole = .invoice, naming: AttachmentNaming = .saved(), persist: Bool = true) throws -> Claim {
         guard ready else { throw ReimburError("数据库不可用，无法导入附件。") }
+        let expense: Expense?
         if let expenseID {
-            guard let expense = claim.expenses.first(where: { $0.id == expenseID }) else { throw ReimburError("费用项目已不存在。") }
+            guard let target = claim.expenses.first(where: { $0.id == expenseID }) else { throw ReimburError("费用项目已不存在。") }
+            expense = target
             if role == .itinerary {
-                guard expense.kind == .taxi else { throw ReimburError("行程单仅用于打车费用。") }
-                guard (expense.itineraries ?? []).count + sources.count <= max(1, expense.invoices.count) else {
+                guard target.kind == .taxi else { throw ReimburError("行程单仅用于打车费用。") }
+                guard (target.itineraries ?? []).count + sources.count <= max(1, target.invoices.count) else {
                     throw ReimburError("每张发票仅对应一份行程单，请先移除原行程单或调整归属。")
                 }
             } else {
-                guard expense.kind.acceptsInvoices else { throw ReimburError("出差补助无需上传发票。") }
+                guard target.kind.acceptsInvoices else { throw ReimburError("出差补助无需上传发票。") }
             }
-        } else if role == .itinerary { throw ReimburError("请选择打车费用后上传行程单。") }
+        } else {
+            guard role != .itinerary else { throw ReimburError("请选择打车费用后上传行程单。") }
+            expense = nil
+        }
         var updated = claim.withPeopleAssigned.withDirectHotelTotals.withInvoiceLedger.withAllowanceTotal
         var imported: [Attachment] = []
         var recognizedAmount = false
@@ -281,34 +178,31 @@ private final class ClaimantImportPanelController: NSObject, NSWindowDelegate {
                 defer { if scoped { source.stopAccessingSecurityScopedResource() } }
                 let attachmentID = UUID()
                 var attachment = Attachment(id: attachmentID, name: source.lastPathComponent, storedName: "")
-                if expenseID != nil {
+                var convertedPDF: PDFDocument?
+                if let expense {
+                    let metadata: AttachmentMetadata
                     if source.pathExtension.lowercased() == "pdf" {
                         guard let pdf = PDFDocument(url: source), !pdf.isLocked, pdf.pageCount > 0 else {
                             throw ReimburError("\(source.lastPathComponent) 不是有效的 PDF，或文件已加密。")
                         }
                         attachment.pageCount = pdf.pageCount
-                        let metadata = AttachmentRecognition.read(pdf: pdf, source: source, role: role, kind: updated.expenses.first { $0.id == expenseID }?.kind)
-                        attachment.number = metadata.number
-                        if role == .invoice {
-                            attachment.amount = metadata.amount ?? 0
-                            recognizedAmount = recognizedAmount || metadata.amount != nil
-                            if let route = metadata.route { routes.insert(route) }
-                            if let times = metadata.railTimes { railTimes.insert(times) }
-                        }
+                        metadata = AttachmentRecognition.read(pdf: pdf, source: source, role: role, kind: expense.kind)
                     } else if let image = NSImage(contentsOf: source), image.isValid {
-                        let metadata = AttachmentRecognition.read(image: image, source: source, role: role, kind: updated.expenses.first { $0.id == expenseID }?.kind)
-                        attachment.number = metadata.number
+                        metadata = AttachmentRecognition.read(image: image, source: source, role: role, kind: expense.kind)
                         if role == .invoice {
-                            attachment.amount = metadata.amount ?? 0
-                            recognizedAmount = recognizedAmount || metadata.amount != nil
-                            if let route = metadata.route { routes.insert(route) }
-                            if let times = metadata.railTimes { railTimes.insert(times) }
+                            convertedPDF = try InvoiceImagePDF.document(image: image, filename: source.lastPathComponent)
                         }
                     } else { throw ReimburError("\(source.lastPathComponent) 格式无效，请选择 PDF 或常见图片。") }
-                    if let expense = updated.expenses.first(where: { $0.id == expenseID }) {
-                        attachment.name = naming.filename(source: source, number: attachment.number, claim: updated, expense: expense, role: role)
-                        attachment.name = AttachmentNaming.uniqueFilename(attachment.name, usedNames: &usedNames)
+                    attachment.number = metadata.number
+                    if role == .invoice {
+                        attachment.amount = metadata.amount ?? 0
+                        recognizedAmount = recognizedAmount || metadata.amount != nil
+                        if let route = metadata.route { routes.insert(route) }
+                        if let times = metadata.railTimes { railTimes.insert(times) }
                     }
+                    let namingSource = convertedPDF == nil ? source : source.deletingPathExtension().appendingPathExtension("pdf")
+                    let name = naming.filename(source: namingSource, number: attachment.number, claim: updated, expense: expense, role: role)
+                    attachment.name = AttachmentNaming.uniqueFilename(name, usedNames: &usedNames)
                 } else {
                     guard let image = NSImage(contentsOf: source), image.isValid else {
                         throw ReimburError("无法读取图片 \(source.lastPathComponent)，请选择 PNG、JPEG、HEIC、TIFF 等常见图片。")
@@ -319,7 +213,13 @@ private final class ClaimantImportPanelController: NSObject, NSWindowDelegate {
                 let destination = url(for: attachment)
                 try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
                 imported.append(attachment)
-                try FileManager.default.copyItem(at: source, to: destination)
+                if let convertedPDF {
+                    guard convertedPDF.write(to: destination) else {
+                        throw ReimburError("无法保存转换后的 PDF：\(attachment.name)")
+                    }
+                } else {
+                    try FileManager.default.copyItem(at: source, to: destination)
+                }
             }
             if let expenseID {
                 guard let index = updated.expenses.firstIndex(where: { $0.id == expenseID }) else { throw ReimburError("费用项目已不存在。") }
@@ -445,7 +345,7 @@ private final class ClaimantImportPanelController: NSObject, NSWindowDelegate {
     func chooseTripFiles(for claim: Claim, kind: ExpenseKind) -> Claim? {
         let panel = NSOpenPanel()
         panel.title = "导入"
-        panel.allowedContentTypes = [.pdf]
+        panel.allowedContentTypes = Self.invoiceTypes
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
         guard panel.runModal() == .OK else { return nil }
@@ -453,65 +353,14 @@ private final class ClaimantImportPanelController: NSObject, NSWindowDelegate {
         catch { errorMessage = error.localizedDescription; return nil }
     }
 
-    /// Imports a mixed batch from the record toolbar. Invoice PDFs are classified locally,
-    /// grouped by expense type, and each group creates the corresponding detail rows.
-    func chooseAllInvoices(for claim: Claim) -> Claim? {
-        var workingClaim = claim
-        let controller = ClaimantImportPanelController(names: workingClaim.travelerNames ?? [], kind: claim.kind)
-        controller.onUpload = { [weak self, weak controller] claimant in
-            guard let self, let controller else { return }
-            let panel = NSOpenPanel()
-            panel.title = "导入发票"
-            panel.allowedContentTypes = [.pdf]
-            panel.allowsMultipleSelection = true
-            panel.canChooseDirectories = false
-            guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
-
-            var importClaim = workingClaim
-            var names = importClaim.travelerNames ?? []
-            if !names.contains(claimant) {
-                names.append(claimant)
-                importClaim.setTravelerNames(names)
-            }
-            let originalIDs = Set(importClaim.attachments.map(\.id))
-            controller.beginProgress()
-            do {
-                let updated = try self.importAllInvoices(panel.urls, into: importClaim, fallbackKind: nil,
-                                                         claimant: claimant, progress: { value in
-                    controller.updateProgress(value)
-                })
-                workingClaim = updated
-                controller.setNames(updated.travelerNames ?? [])
-                let count = updated.attachments.filter { !originalIDs.contains($0.id) }.count
-                controller.completeProgress(message: "成功导入 \(count) 份发票")
-            } catch {
-                controller.failProgress(message: error.localizedDescription)
-            }
-        }
-        controller.onCancel = {
-            NSApp.stopModal(withCode: .cancel)
-        }
-        // Dim the current app window with an in-window view. Using a separate
-        // child NSWindow here can race AppKit's modal-window teardown on macOS.
-        let owner = NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first(where: { $0.isVisible && $0 != controller.panel })
-        let maskView = NSView(frame: owner?.contentView?.bounds ?? .zero)
-        maskView.autoresizingMask = [.width, .height]
-        maskView.wantsLayer = true
-        maskView.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.24).cgColor
-        if let contentView = owner?.contentView {
-            contentView.addSubview(maskView, positioned: .above, relativeTo: nil)
-        }
-        controller.panel.orderFront(nil)
-        NSApp.runModal(for: controller.panel)
-        maskView.removeFromSuperview()
-        controller.panel.orderOut(nil)
-        return workingClaim == claim ? nil : workingClaim
-    }
-
-    func importAllInvoices(_ sources: [URL], into claim: Claim, fallbackKind: ExpenseKind? = nil, claimant: String? = nil, progress: ((Double) -> Void)? = nil) throws -> Claim {
+    func importAllInvoices(_ sources: [URL], into claim: Claim, fallbackKind: ExpenseKind? = nil, claimant: String? = nil) throws -> Claim {
         guard ready else { throw ReimburError("数据库不可用，无法导入发票。") }
         guard !sources.isEmpty else { return claim }
-        var updated = claim.withPeopleAssigned.withDirectHotelTotals.withInvoiceLedger.withAllowanceTotal
+        var updated = claim
+        if let claimant, !(updated.travelerNames ?? []).contains(claimant) {
+            updated.setTravelerNames((updated.travelerNames ?? []) + [claimant])
+        }
+        updated = updated.withPeopleAssigned.withDirectHotelTotals.withInvoiceLedger.withAllowanceTotal
         let originalIDs = Set(claim.attachments.map(\.id))
         do {
             if claim.kind != .trip {
@@ -522,28 +371,30 @@ private final class ClaimantImportPanelController: NSObject, NSWindowDelegate {
                     updated.addExpense(updated.kind.categories[0], unitPrice: 0)
                     expenseID = updated.expenses.last!.id
                 }
-                progress?(0.35)
                 updated = try importFiles(sources, into: updated, expenseID: expenseID, persist: false)
-                progress?(0.85)
-                if let claimant, let index = updated.expenses.firstIndex(where: { $0.id == expenseID }) {
-                    updated.expenses[index].claimant = claimant
+                if let claimant {
+                    if let index = updated.expenses.firstIndex(where: { $0.id == expenseID }),
+                       !updated.expenses[index].invoices.contains(where: { originalIDs.contains($0.id) }) {
+                        updated.expenses[index].claimant = claimant
+                    }
                     if var entries = updated.invoiceLedgerEntries {
-                        for index in entries.indices where entries[index].expenseID == expenseID { entries[index].claimant = claimant }
+                        for index in entries.indices {
+                            guard let invoiceID = entries[index].invoiceID, !originalIDs.contains(invoiceID) else { continue }
+                            entries[index].claimant = claimant
+                        }
                         updated.invoiceLedgerEntries = entries
                     }
                 }
             } else {
                 var groups: [ExpenseKind: [URL]] = [:]
-                for (index, source) in sources.enumerated() {
+                for source in sources {
                     let inspection = try TripImportRecognition.inspect(source)
                     guard let kind = inspection.suggestedKind ?? fallbackKind, kind.acceptsInvoices, claim.kind.categories.contains(kind) else {
                         throw ReimburError("无法识别\(source.lastPathComponent)的费用类型，请在对应费用行上传。")
                     }
                     groups[kind, default: []].append(source)
-                    progress?(0.12 + 0.18 * Double(index + 1) / Double(max(1, sources.count)))
                 }
                 for kind in [ExpenseKind.train, .flight, .taxi, .hotel] where !groups[kind, default: []].isEmpty {
-                    progress?(0.35)
                     updated = try importTripFiles(groups[kind] ?? [], into: updated, kind: kind, persist: false)
                     if let claimant {
                         let importedIDs = Set(updated.expenses.filter { $0.kind == kind }.flatMap(\.attachments).map(\.id)).subtracting(originalIDs)
@@ -556,7 +407,6 @@ private final class ClaimantImportPanelController: NSObject, NSWindowDelegate {
                             updated.invoiceLedgerEntries = entries
                         }
                     }
-                    progress?(0.35 + 0.55 * Double(updated.expenses.filter { $0.kind == kind }.flatMap(\.attachments).count) / Double(max(1, sources.count)))
                 }
             }
             let preferredIDs = Set(updated.attachments.map(\.id)).subtracting(originalIDs)
@@ -564,7 +414,6 @@ private final class ClaimantImportPanelController: NSObject, NSWindowDelegate {
             updated = deduplicated.0
             guard save(updated) else { throw ReimburError(errorMessage ?? "保存导入清单失败。") }
             deduplicated.1.forEach(discardFile)
-            progress?(1)
             return updated
         } catch {
             for attachment in updated.attachments where !originalIDs.contains(attachment.id) { discardFile(attachment) }
@@ -736,7 +585,7 @@ private final class ClaimantImportPanelController: NSObject, NSWindowDelegate {
 
     func chooseLedgerRowInvoice(_ id: UUID, in claim: Claim) -> Claim? {
         guard let entry = claim.invoiceLedgerEntries?.first(where: { $0.id == id }) else { return nil }
-        let panel = NSOpenPanel(); panel.title = "上传发票"; panel.allowedContentTypes = [.pdf]
+        let panel = NSOpenPanel(); panel.title = "上传发票"; panel.allowedContentTypes = Self.invoiceTypes
         panel.allowsMultipleSelection = false; panel.canChooseDirectories = false
         guard panel.runModal() == .OK, let source = panel.url else { return nil }
         do { return try replaceLedgerRowInvoice(id, with: source, in: claim, expenseID: entry.expenseID) }
@@ -833,8 +682,8 @@ private final class ClaimantImportPanelController: NSObject, NSWindowDelegate {
 
     func chooseFiles(for claim: Claim, expenseID: UUID?, role: ExpenseAttachmentRole = .invoice) -> Claim? {
         let panel = NSOpenPanel()
-        panel.title = expenseID == nil ? "上传报销单图片" : role == .itinerary ? "上传打车行程单" : "上传 PDF 发票"
-        panel.allowedContentTypes = expenseID == nil ? [.png, .jpeg, .heic, .tiff, .bmp, .gif] : role == .itinerary ? [.pdf, .png, .jpeg, .heic, .tiff, .bmp, .gif] : [.pdf]
+        panel.title = expenseID == nil ? "上传报销单图片" : role == .itinerary ? "上传打车行程单" : "上传发票"
+        panel.allowedContentTypes = expenseID == nil ? Self.imageTypes : Self.invoiceTypes
         panel.allowsMultipleSelection = expenseID == nil
         panel.canChooseDirectories = false
         guard panel.runModal() == .OK else { return nil }

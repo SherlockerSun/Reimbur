@@ -1,9 +1,10 @@
 import SwiftUI
 import AppKit
 import PDFKit
+import UniformTypeIdentifiers
 
 struct FormPreviewCommand {
-    enum Action { case fit, zoomIn, zoomOut }
+    enum Action { case fit, zoomIn, zoomOut, saveImage }
     let id = UUID()
     var action: Action
 }
@@ -25,7 +26,7 @@ enum TripFormPDF {
                 context.setLineWidth(0.7); context.stroke(cell.rect)
             }
             guard !cell.text.isEmpty else { continue }
-            let paragraph = NSMutableParagraphStyle(); paragraph.alignment = .center; paragraph.lineBreakMode = .byWordWrapping
+            let paragraph = NSMutableParagraphStyle(); paragraph.alignment = cell.rightAligned ? .right : .center; paragraph.lineBreakMode = .byWordWrapping
             var size = cell.size
             func attributes() -> [NSAttributedString.Key: Any] {
                 var font = NSFont(name: "Songti SC", size: size) ?? NSFont.systemFont(ofSize: size)
@@ -63,13 +64,10 @@ struct InteractiveTripForm: NSViewRepresentable {
             view.document = TripFormPDF.document(data)
             view.fitDocument()
         }
+        view.claimTitle = data.claim.title
         if coordinator.commandID != command.id {
             coordinator.commandID = command.id
-            switch command.action {
-            case .fit: view.fitDocument()
-            case .zoomIn: view.zoom(by: 1.25, around: CGPoint(x: view.bounds.midX, y: view.bounds.midY))
-            case .zoomOut: view.zoom(by: 0.8, around: CGPoint(x: view.bounds.midX, y: view.bounds.midY))
-            }
+            view.perform(command.action)
         }
         view.closeAction = close
     }
@@ -80,8 +78,31 @@ struct InteractiveTripForm: NSViewRepresentable {
     }
 }
 
+enum FormImageExport {
+    static func write(_ page: PDFPage, to destination: URL) throws {
+        let bounds = page.bounds(for: .mediaBox)
+        guard bounds.width > 0, bounds.height > 0 else { throw ReimburError("报销单页面尺寸无效。") }
+        let scale = min(2, sqrt(24_000_000 / (bounds.width * bounds.height)))
+        let width = Int(ceil(bounds.width * scale)), height = Int(ceil(bounds.height * scale))
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else {
+            throw ReimburError("无法生成报销单图片。")
+        }
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.scaleBy(x: scale, y: scale)
+        context.translateBy(x: -bounds.minX, y: -bounds.minY)
+        page.draw(with: .mediaBox, to: context)
+        guard let image = context.makeImage(), let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
+            throw ReimburError("无法编码报销单 PNG 图片。")
+        }
+        try png.write(to: destination, options: .atomic)
+    }
+}
+
 final class FormPDFView: PreviewCanvasView {
     var document: PDFDocument? { didSet { currentSelection = nil; fitDocument() } }
+    var claimTitle = ""
     var closeAction: (() -> Void)?
     private(set) var currentSelection: PDFSelection?
     private(set) var zoomFactor: CGFloat = 1
@@ -125,6 +146,15 @@ final class FormPDFView: PreviewCanvasView {
     }
     override func setFrameSize(_ newSize: NSSize) { super.setFrameSize(newSize); clampPan(); needsDisplay = true }
     func fitDocument() { zoomFactor = 1; pan = .zero; needsDisplay = true }
+    func perform(_ action: FormPreviewCommand.Action) {
+        let center = CGPoint(x: bounds.midX, y: bounds.midY)
+        switch action {
+        case .fit: fitDocument()
+        case .zoomIn: zoom(by: 1.25, around: center)
+        case .zoomOut: zoom(by: 0.8, around: center)
+        case .saveImage: saveImage(nil)
+        }
+    }
     func zoom(by factor: CGFloat, around point: CGPoint) {
         let old = zoomFactor
         zoomFactor = max(0.25, min(8, zoomFactor * factor))
@@ -184,10 +214,36 @@ final class FormPDFView: PreviewCanvasView {
         NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
     }
     override func selectAll(_ sender: Any?) { currentSelection = document?.selectionForEntireDocument; needsDisplay = true }
+    @objc private func saveImage(_ sender: Any?) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let window = self.window, let page = self.page, window.attachedSheet == nil else { return }
+            let panel = NSSavePanel()
+            panel.title = "保存报销单图片"
+            panel.allowedContentTypes = [.png]
+            panel.nameFieldStringValue = AttachmentNaming.safeStem(self.claimTitle, fallback: "报销记录") + "-报销单.png"
+            panel.beginSheetModal(for: window) { [weak window] response in
+                guard response == .OK, let destination = panel.url else { return }
+                do { try FormImageExport.write(page, to: destination) }
+                catch {
+                    guard let window else { return }
+                    let alert = NSAlert()
+                    alert.messageText = "保存报销单图片失败"
+                    alert.informativeText = error.localizedDescription
+                    alert.addButton(withTitle: "知道了")
+                    alert.beginSheetModal(for: window)
+                }
+            }
+        }
+    }
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = NSMenu(); menu.autoenablesItems = false
         let copy = NSMenuItem(title: "复制", action: #selector(copy(_:)), keyEquivalent: ""); copy.target = self; copy.isEnabled = !(currentSelection?.string ?? "").isEmpty; menu.addItem(copy)
         let all = NSMenuItem(title: "全选", action: #selector(selectAll(_:)), keyEquivalent: ""); all.target = self; menu.addItem(all)
+        let save = NSMenuItem(title: "保存", action: #selector(saveImage(_:)), keyEquivalent: "")
+        save.target = self
+        save.isEnabled = page != nil
+        save.image = NSImage(systemSymbolName: "square.and.arrow.down", accessibilityDescription: "保存")
+        menu.addItem(save)
         return menu
     }
 }

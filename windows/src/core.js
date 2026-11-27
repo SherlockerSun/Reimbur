@@ -6,7 +6,7 @@
   const KINDS = ['出差', '餐补', '补助'];
   const TRIP_TYPES = ['出差补助', '火车', '飞机', '打车', '住宿'];
   const STATUSES = ['未报销', '待审批', '已归档'];
-  const TYPE_LABEL = { '补助': '补贴', '补助报销': '补贴报销' };
+  const TYPE_LABEL = { '餐补': '计日', '餐补报销': '计日报销', '补助': '抵扣', '补助报销': '抵扣报销' };
 
   function uuid() {
     if (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function') return globalThis.crypto.randomUUID().toUpperCase();
@@ -24,14 +24,18 @@
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   }
   function compactDate(date = new Date()) { return dayKey(date).replaceAll('-', ''); }
-  function displayKind(kind) { return kind === '补助' ? '补贴' : kind; }
+  function displayKind(kind) {
+    if (kind === '餐补') return '计日';
+    if (kind === '补助') return '抵扣';
+    return kind;
+  }
 
   function classifyInvoice(text, filename = '') {
     const compact = `${text}\n${filename}`.normalize('NFKC').replace(/\s+/g, '');
     if (/飞机|航空|航班|登机|机场|机票/i.test(compact)) return '飞机';
     if (/火车|铁路|列车|车次|动车|高铁|[GDCZTKLSY]\d{1,4}次/i.test(compact)) return '火车';
     if (/住宿|酒店|宾馆|旅馆|客房|入住|退房/i.test(compact)) return '住宿';
-    if (/打车|出租|网约车|滴滴|高德|嘀嗒|曹操出行|T3出行|客运服务|运输服务.*客运|用车|行程单|行程明细|行程证明/i.test(compact)) return '打车';
+    if (/打车|出租|网约车|滴滴|高德|嘀嗒|曹操出行|T3出行|旅客运输|交通运输服务|客运服务(?:费)?|运输服务.*客运|用车|行程单|行程明细|行程证明/i.test(compact)) return '打车';
     return null;
   }
 
@@ -53,38 +57,115 @@
 
   function invoiceNumber(text, filename = '', role = 'invoice') {
     const compact = normalizeRecognitionText(text).replace(/\s+/g, '');
-    const stem = String(filename || '').replace(/\.[^.]+$/, '');
-    let match;
     if (role === 'itinerary') {
-      match = compact.match(/(?:行程单(?:编号|号)|订单号)[：:]?([A-Z0-9-]{6,40})/i);
-      if (match) return match[1];
+      const order = orderNumber(text);
+      if (order) return order;
     }
-    match = compact.match(/(?:发票(?:号码|编号)|票据号码)[：:]?(\d{8,20})(?!\d)/i);
-    if (match) return match[1];
-    match = compact.match(/(?:^|\D)(\d{20})(?!\d)/);
-    if (match) return match[1];
-    match = stem.match(/(?:^|\D)(\d{20}|\d{8})(?!\d)/);
-    return match?.[1] || null;
+    const labeled = compact.match(/(?:发票(?:号码|编号|号)|票据号码)[:]?((?:\d-?){7,19}\d)(?![-\d])/);
+    const labeledNumber = invoiceKey(labeled?.[1]);
+    if (labeledNumber?.length === 8 || labeledNumber?.length === 20) return labeledNumber;
+    const candidateNumbers = (value, length) => [...new Set(
+      [...value.matchAll(/(?<![\d-])\d(?:[ \t-]?\d)*(?![\d-])/g)]
+        .map(match => invoiceKey(match[0])).filter(number => number.length === length)
+    )];
+    const body = normalizeRecognitionText(text).split('\n')
+      .filter(line => !/订单|纳税人识别号|信用代码|税号|备注/.test(line)).join('\n');
+    const bodyNumbers = candidateNumbers(body, 20);
+    if (bodyNumbers.length === 1) return bodyNumbers[0];
+    const stem = normalizeRecognitionText(filename).replace(/\.[^.]+$/, '');
+    const longNames = candidateNumbers(stem, 20);
+    if (longNames.length) return longNames.length === 1 ? longNames[0] : null;
+    const shortNames = candidateNumbers(stem, 8).filter(number => {
+      const [year, month, day] = [number.slice(0, 4), number.slice(4, 6), number.slice(6)];
+      return !/^(19|20)/.test(year) || !validDayKey(year, month, day);
+    });
+    return shortNames.length === 1 ? shortNames[0] : null;
   }
 
-  function invoiceAmount(text) {
+  function invoiceKey(number) {
+    return String(number || '').normalize('NFKC').replace(/[\s-]/g, '').toUpperCase() || null;
+  }
+
+  function orderNumber(text) {
+    return normalizeRecognitionText(text).replace(/[ \t]+/g, '')
+      .match(/(?:行程单(?:编号|号)|订单(?:编号|号))[:]?([A-Z0-9-]{6,40})/i)?.[1] || null;
+  }
+
+  function normalizeOcrAmount(value) {
+    return String(value || '')
+      .replace(/[,，]/g, '')
+      .replace(/[Oo]/g, '0')
+      .replace(/[Il|]/g, '1')
+      .replace(/[−–—]/g, '-');
+  }
+
+  function parseChineseMoneyAmount(text, ocr) {
+    const compact = normalizeRecognitionText(text).replace(/\s+/g, '')
+      .replace(/[圓圆园]/g, '元')
+      .replace(/兩/g, '贰')
+      .replace(/〇/g, '零');
+    const currency = ocr ? '人民币|[A-Za-z]{1,4}' : '人民币|CNY|RMB';
+    const uppercase = ocr ? '[\\[(〔【]{0,2}大写[\\])〕】]{0,2}' : '\\(大写\\)|大写';
+    const match = compact.match(new RegExp(
+      `[价價][税稅][合][计計](?:${uppercase})?[：:]?(?:(?:${currency})[：:]?)?([零壹贰叁肆伍陆柒捌玖拾佰仟万亿元角分整]{2,40})`
+    ));
+    if (!match) return null;
+    const value = match[1].replace(/整$/, '');
+    const [integerPart = '', fractionPart = ''] = value.split('元');
+    const digit = { '零': 0, '壹': 1, '贰': 2, '叁': 3, '肆': 4, '伍': 5, '陆': 6, '柒': 7, '捌': 8, '玖': 9 };
+    const unit = { '拾': 10, '佰': 100, '仟': 1000 };
+    let total = 0, section = 0, number = 0;
+    for (const char of integerPart) {
+      if (char in digit) number = digit[char];
+      else if (char in unit) {
+        section += (number || 1) * unit[char];
+        number = 0;
+      } else if (char === '万') {
+        total += (section + number) * 10000;
+        section = 0; number = 0;
+      } else if (char === '亿') {
+        total = (total + section + number) * 100000000;
+        section = 0; number = 0;
+      } else if (char === '元') break;
+    }
+    total += section + number;
+    const jiao = digit[fractionPart.match(/([零壹贰叁肆伍陆柒捌玖])角/)?.[1]] || 0;
+    const fen = digit[fractionPart.match(/([零壹贰叁肆伍陆柒捌玖])分/)?.[1]] || 0;
+    const cents = total * 100 + jiao * 10 + fen;
+    return Number.isSafeInteger(cents) && cents >= 0 && (integerPart || jiao || fen) ? cents : null;
+  }
+
+  function invoiceAmount(text, { ocr = false } = {}) {
     const compact = normalizeRecognitionText(text)
       .replace(/[ \t\u00a0]/g, '')
-      .replace(/−/g, '-');
-    const value = '([-]?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,9})(?:\\.[0-9]{1,2})?)(?![0-9.,])';
-    const patterns = [
-      new RegExp('(?:\\(小写\\)|小写金额|小写)[：:]*[¥￥XY]?' + value, 'i'),
-      new RegExp('价税合计[^0-9¥￥XY-]{0,100}[¥￥XY]?' + value, 'i'),
-      new RegExp('票价(?:\\([^)\\n]{0,12}\\))?[：:]*(?:人民币|CNY|RMB)?[¥￥XY]?' + value, 'i'),
-      new RegExp('(?:实付金额|支付金额|应付金额|合计金额|总金额|票面金额|金额合计|含税金额|实付)[：:]*[¥￥XY]?' + value, 'i')
-    ];
-    for (const pattern of patterns) {
-      const match = compact.match(pattern);
-      if (!match) continue;
-      const cents = parseCents(match[1].replace(/,/g, ''));
-      if (cents != null) return cents;
+      .replace(/[−–—]/g, '-');
+    const digitChars = '0-9OoIl';
+    const digit = `[${digitChars}]`;
+    const value = `([-]?(?:(?:${digit}{1,3}(?:,${digit}{3})+) | ${digit}{1,9})(?:\.${digit}{1,2})?)(?![${digitChars}.,])`.replace(/ /g, '');
+    const candidates = [];
+    const collect = (label, priority, gap = 100, allowLineBreak = true) => {
+      const gapPattern = allowLineBreak ? `[^0-9OoIl¥￥XY-]{0,${gap}}` : `[^0-9OoIl\n¥￥XY-]{0,${gap}}`;
+      const pattern = new RegExp(`${label}${gapPattern}[¥￥XY]?${value}`, 'gi');
+      for (const match of compact.matchAll(pattern)) {
+        const amount = normalizeOcrAmount(match[1]);
+        const cents = parseCents(amount);
+        if (cents != null) candidates.push({ cents, priority, index: match.index ?? 0, hasDecimal: amount.includes('.') });
+      }
+    };
+    collect('(?:\\(小写\\)|小写金额|金额\\(小写\\)|小写)', 130, 80);
+    collect('(?:[价價][税稅][合][计計]|价税总计|含税总价)', 120, 120);
+    collect('(?:合计金额|金额合计|实付金额|支付金额|应付金额|含税金额|总金额|总计金额)', 95, 80, true);
+    collect('合计', 90, 60, false);
+    collect('(?:票价|票面金额)', 80, 60, false);
+    if (!candidates.length) return parseChineseMoneyAmount(text, ocr);
+    const bestPriority = Math.max(...candidates.map(candidate => candidate.priority));
+    const best = candidates.filter(candidate => candidate.priority === bestPriority)
+      .sort((left, right) => right.cents - left.cents || left.index - right.index)[0];
+    // OCR can drop the decimal point. Correct it when the uppercase total agrees.
+    if (ocr && !best.hasDecimal && parseChineseMoneyAmount(text, true) === best.cents / 100) {
+      return best.cents / 100;
     }
-    return null;
+    return best.cents;
   }
 
   function cityFromStation(value) {
@@ -169,10 +250,19 @@
     const route = role === 'invoice' && kind === '火车' ? trainRoute(text) : null;
     const times = role === 'invoice' && kind === '火车' ? railTimes(text) : null;
     return {
-      role, suggestedKind, number, amount: amount ?? 0, route, railTimes: times,
+      role, suggestedKind, number, invoiceNumber: invoiceNumber(text, role === 'invoice' ? filename : '', 'invoice'),
+      orderNumber: orderNumber(text), amount: amount ?? 0, route, railTimes: times,
       date: times?.departure || times?.arrival || null,
       cityRoute: route ? { origin: cityFromStation(route.origin), destination: cityFromStation(route.destination) } : null
     };
+  }
+
+  function recognizeInvoiceDate(text, recognized) {
+    if (recognized.role !== 'invoice') return null;
+    if (recognized.railTimes?.departure) return recognized.railTimes.departure;
+    const compact = normalizeRecognitionText(text).replace(/\s+/g, '');
+    const match = compact.match(/(?:开票(?:日期|时间)|填开日期):?((?:19|20)\d{2})[年/.-](\d{1,2})[月/.-](\d{1,2})(?!\d)/);
+    return match ? validDayKey(match[1], match[2], match[3]) : null;
   }
 
   function parseCents(value) {
@@ -186,7 +276,8 @@
   }
   function inputMoney(cents) { return (Number(cents || 0) / 100).toFixed(2); }
   function formatMoney(cents) {
-    return `¥${(Number(cents || 0) / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const amount = Number(cents || 0) / 100;
+    return `${amount < 0 ? '-' : ''}¥${Math.abs(amount).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   }
   function chineseMoney(cents) {
     const digits = '零壹贰叁肆伍陆柒捌玖';
@@ -241,6 +332,7 @@
     };
     if (kind === '餐补') claim.expenses.push(makeExpense('餐补', settings.mealPrice));
     if (kind === '补助') claim.expenses.push(makeExpense('补助', '0'));
+    if (kind === '出差') ensureTripSubsidies(claim, settings.subsidyPrice);
     return claim;
   }
 
@@ -253,14 +345,75 @@
     };
   }
 
+  // A trip always keeps at least one subsidy template. When travelers exist,
+  // each traveler receives a subsidy row derived from the same template.
+  function ensureTripSubsidies(claim, price = null) {
+    if (!claim || claim.kind !== '出差') return claim;
+    claim.expenses = claim.expenses || [];
+    const names = uniqueNames(claim.travelerNames || []);
+    const rows = claim.expenses.filter(expense => expense.kind === '出差补助');
+    if (!rows.length) {
+      const fallbackPrice = parseCents(price ?? defaultSettings().subsidyPrice) ?? 0;
+      const template = makeExpense('出差补助', fallbackPrice, names[0] || null);
+      const group = names.length ? names.map((name, index) => index ? subsidyFromTemplate(template, name) : template) : [template];
+      claim.expenses.unshift(...group);
+    }
+    return claim;
+  }
+
+  function subsidyFromTemplate(template, name) {
+    const expense = makeExpense('出差补助', template.unitPrice, name);
+    expense.subsidyGroupID = template.subsidyGroupID || template.id;
+    expense.dates = template.dates == null ? null : [...template.dates];
+    expense.note = template.note;
+    return expense;
+  }
+
+  function setTripTravelers(claim, names, price) {
+    const previous = new Set(claim.travelerNames || []);
+    const removed = new Set([...previous].filter(name => !names.includes(name)));
+    const added = names.filter(name => !previous.has(name));
+    const templates = new Map();
+    for (const expense of claim.expenses.filter(item => item.kind === '出差补助')) {
+      const id = expense.subsidyGroupID || expense.id;
+      if (!templates.has(id)) templates.set(id, expense);
+    }
+    claim.travelerNames = names;
+    claim.travelers = names.length;
+    const primary = names[0] || null;
+    claim.expenses = claim.expenses.filter(expense => expense.kind !== '出差补助' || !removed.has(expense.claimant) || expense.invoices.length);
+    for (const expense of claim.expenses) {
+      if (expense.kind !== '出差补助' && (removed.has(expense.claimant) || !expense.claimant)) expense.claimant = primary;
+    }
+    for (const [id, template] of templates) {
+      const group = claim.expenses.filter(expense => (expense.subsidyGroupID || expense.id) === id);
+      if (!names.length) {
+        if (!group.length) claim.expenses.push({ ...template, claimant: null });
+        continue;
+      }
+      for (const name of added) {
+        if (group.some(expense => expense.claimant === name)) continue;
+        const placeholder = group.find(expense => !expense.claimant);
+        if (placeholder) placeholder.claimant = name;
+        else claim.expenses.push(subsidyFromTemplate(template, name));
+      }
+    }
+    for (const entry of claim.invoiceLedgerEntries || []) {
+      if (removed.has(entry.claimant) || (!previous.size && !entry.claimant)) entry.claimant = primary;
+    }
+    return ensureTripSubsidies(claim, price);
+  }
+
   function uniqueNames(names) {
     const seen = new Set();
     return (names || []).map(v => String(v).trim()).filter(v => v && !seen.has(v) && seen.add(v));
   }
 
   function normalize(claim) {
+    const kinds = { trip: '出差', meal: '餐补', allowance: '补助', '计日': '餐补', '其他': '补助', '抵扣': '补助' };
+    claim.kind = kinds[claim.kind] || claim.kind;
     claim.travelerNames = uniqueNames(claim.travelerNames || []);
-    claim.travelers = claim.travelerNames.length;
+    claim.travelers = claim.travelerNames.length || Math.max(0, Number(claim.travelers) || 0);
     claim.dates = [...new Set(claim.dates || [])].sort();
     claim.covers = claim.covers || [];
     claim.expenses = claim.expenses || [];
@@ -269,12 +422,17 @@
     claim.savedStatus = STATUSES.includes(claim.savedStatus) ? claim.savedStatus : '未报销';
     if (claim.allowanceAmount !== null && claim.allowanceAmount !== undefined) claim.allowanceAmount = Number(claim.allowanceAmount);
     for (const expense of claim.expenses) {
+      expense.kind = kinds[expense.kind] || expense.kind;
       expense.invoices = expense.invoices || [];
       expense.itineraries = expense.itineraries || [];
       expense.unitPrice = Number(expense.unitPrice || 0);
       if (expense.totalAmount !== null && expense.totalAmount !== undefined) expense.totalAmount = Number(expense.totalAmount);
       expense.claimant = expense.claimant || null;
     }
+    if (claim.kind === '补助' && claim.allowanceAmount == null) {
+      claim.allowanceAmount = claim.expenses.reduce((sum, expense) => sum + expense.unitPrice * expenseDays(expense, claim), 0);
+    }
+    ensureTripSubsidies(claim);
     syncLedger(claim);
     return claim;
   }
@@ -290,31 +448,47 @@
       let entry = byInvoice.get(invoiceID);
       if (!entry) {
         entry = {
-          id: invoice.id, expenseID: expense.id, invoiceID, date: (expense.dates || claim.dates || [])[0] || compactDate(new Date(claim.createdAt || Date.now())).replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3'),
+          id: invoice.id, expenseID: expense.id, invoiceID, date: expense.dates?.slice().sort()[0] || claim.dates?.[0] || dayKey(claim.createdAt),
           claimant: expense.claimant || claim.travelerNames?.[0] || null,
-          reimbursementAmount: Number(invoice.amount || 0), detail: claim.kind === '出差' ? expense.kind : ''
+          reimbursementAmount: Number(invoice.amount || 0), detail: claim.kind === '出差' ? expense.kind : expense.note || ''
         };
       }
       entry.expenseID = expense.id;
-      entry.claimant = entry.claimant || expense.claimant || claim.travelerNames?.[0] || null;
-      entry.detail = entry.detail || (claim.kind === '出差' ? expense.kind : expense.note || '');
+      if (claim.kind === '出差') entry.detail ||= expense.kind;
       entry.reimbursementAmount = Number(entry.reimbursementAmount || 0);
       result.push(entry);
     }
-    claim.invoiceLedgerEntries = result;
+    const previousOrder = new Map(existing.map((entry, index) => [entry.id, index]));
+    claim.invoiceLedgerEntries = result.sort((left, right) =>
+      (previousOrder.get(left.id) ?? existing.length) - (previousOrder.get(right.id) ?? existing.length));
     return claim;
   }
 
+  function expenseDates(expense, claim) {
+    if (expense.dates != null) return expense.dates;
+    const dates = claim.dates || [];
+    return expense.kind === '住宿' ? [...dates].sort().slice(0, -1) : dates;
+  }
   function expenseDays(expense, claim) {
-    const dates = expense.dates || claim.dates || [];
-    if (expense.kind === '住宿' && expense.dates == null) return Math.max(0, (claim.dates || []).length - 1);
-    return dates.length;
+    return expenseDates(expense, claim).length;
+  }
+  function synchronizeInvoiceTotal(expense) {
+    if (!['火车', '飞机', '打车', '住宿'].includes(expense.kind)) return;
+    expense.totalAmount = expense.invoices.reduce((sum, invoice) => sum + Number(invoice.amount || 0), 0);
+    expense.invoiceTotalLinked = true;
+    if (expense.kind !== '住宿') expense.unitPrice = expense.totalAmount;
   }
   function expenseTotal(expense, claim) {
     const invoiceTotal = (expense.invoices || []).reduce((sum, invoice) => sum + Number(invoice.amount || 0), 0);
     if (['火车', '飞机', '打车'].includes(expense.kind)) return expense.invoices?.length ? invoiceTotal : Number(expense.unitPrice || 0);
-    if (expense.kind === '住宿') return expense.totalAmount != null ? Number(expense.totalAmount) : (expense.invoices?.length ? invoiceTotal : Number(expense.unitPrice || 0));
-    if (expense.kind === '出差补助' || expense.kind === '餐补') return Number(expense.unitPrice || 0) * expenseDays(expense, claim);
+    if (expense.kind === '住宿') {
+      if (expense.invoices?.length) return invoiceTotal;
+      return Number(expense.totalAmount ?? expense.unitPrice * (expense.quantity || 1) * expenseDays(expense, claim)) || 0;
+    }
+    if (expense.kind === '出差补助' || expense.kind === '餐补') {
+      const people = expense.kind === '出差补助' && !expense.claimant ? (claim.travelerNames?.length || claim.travelers || 0) : 1;
+      return Number(expense.unitPrice || 0) * expenseDays(expense, claim) * people;
+    }
     if (expense.kind === '补助') return claim.allowanceAmount != null ? Number(claim.allowanceAmount) : Number(expense.unitPrice || 0);
     return Number(expense.unitPrice || 0) * Math.max(1, expense.quantity || 1) * expenseDays(expense, claim);
   }
@@ -328,7 +502,8 @@
 
   function personNames(claim) {
     const names = uniqueNames([...(claim.travelerNames || []), ...(claim.expenses || []).map(e => e.claimant).filter(Boolean)]);
-    return names.length ? names : [null];
+    if (!names.length || claim.expenses?.some(expense => !expense.claimant)) names.push(null);
+    return names;
   }
   function personExpenses(claim, name) {
     if (!name) return (claim.expenses || []).filter(e => !e.claimant);
@@ -336,33 +511,76 @@
   }
   function personDates(claim, name) {
     const expenses = personExpenses(claim, name);
+    if (claim.kind === '出差' && !expenses.length) return [];
     const allowance = expenses.filter(e => ['出差补助', '餐补', '补助'].includes(e.kind));
     if (allowance.length) return [...new Set(allowance.flatMap(e => e.dates || claim.dates || []))].sort();
     const ownDated = expenses.filter(e => e.dates != null);
     if (!ownDated.length) return [...(claim.dates || [])].sort();
-    return [...new Set(ownDated.flatMap(e => e.dates || []))].sort();
+    const dates = new Set(ownDated.flatMap(e => e.dates || []));
+    // A hotel date range records stay nights. The checkout day belongs to the trip.
+    for (const expense of ownDated.filter(e => e.kind === '住宿')) {
+      const last = [...(expense.dates || [])].sort().at(-1);
+      if (!last) continue;
+      const checkout = new Date(`${last}T12:00:00`);
+      if (!Number.isNaN(checkout.getTime())) { checkout.setDate(checkout.getDate() + 1); dates.add(dayKey(checkout)); }
+    }
+    return [...dates].sort();
   }
   function personDays(claim, name) { return personDates(claim, name).length; }
   function reimbursementDayCount(claim) {
     if (claim.kind === '补助') return 0;
+    if (claim.kind === '出差') {
+      return claim.expenses?.length ? Math.max(0, ...personNames(claim).map(name => personDays(claim, name))) : (claim.dates || []).length;
+    }
     return Math.max(0, ...personNames(claim).map(name => personDays(claim, name)), (claim.dates || []).length);
   }
   function reimbursementDates(claim) {
     if (claim.kind === '补助') return [];
-    return [...new Set(personNames(claim).flatMap(name => personDates(claim, name)))].sort();
+    const resolved = [...new Set(personNames(claim).flatMap(name => personDates(claim, name)))].sort();
+    return claim.kind === '出差' && !resolved.length ? [...(claim.dates || [])].sort() : resolved;
   }
   function recordDetail(claim) {
-    return `${claim.kind === '补助' ? '' : `${reimbursementDayCount(claim)}天 · `}${Math.max(1, claim.travelerNames?.length || 0)}人 · ${(claim.expenses || []).length}笔 · ${invoiceCount(claim)}份发票`;
+    const count = claim.kind === '出差' ? (claim.expenses || []).length : (claim.invoiceLedgerEntries?.length ?? (claim.expenses || []).length);
+    return `${claim.kind === '补助' ? '' : `${reimbursementDayCount(claim)}天 · `}${claim.travelerNames?.length || claim.travelers || 0}人 · ${count}笔 · ${invoiceCount(claim)}份发票`;
+  }
+  function recordListDetail(claim) {
+    const claimant = claim.travelerNames?.[0] || (claim.expenses || []).find(e => e.claimant)?.claimant || '未填写';
+    return `${claimant} · ${recordDetail(claim)}`;
   }
   function ledgerPurpose(claim) {
-    if (claim.kind === '餐补') return '餐补报销';
+    if (claim.kind === '餐补') return claim.reimbursementPurpose === '餐补报销' ? '计日报销' : (claim.reimbursementPurpose ?? '计日报销');
     if (claim.kind === '出差') return claim.tripPurpose || '';
     return claim.reimbursementPurpose || '';
+  }
+
+  function claimPeriodDate(claim) {
+    return (claim.kind !== '补助' && claim.dates?.slice().sort()[0]) || dayKey(claim.createdAt);
   }
 
   function expenseTypeOrder(claim) {
     const seen = new Set();
     return [...(claim.expenseOrder || []), ...TRIP_TYPES].filter(kind => !seen.has(kind) && seen.add(kind));
+  }
+  function railDay(value) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})(?=$|[ T])/.exec(String(value || ''));
+    return match ? validDayKey(match[1], match[2], match[3]) : null;
+  }
+  function effectiveArrivalDate(expense) {
+    return railDay(expense.arrivalTime) || (expense.kind === '火车' ? railDay(expense.departureTime) : null);
+  }
+  function nextDay(value) {
+    const date = new Date(`${value}T12:00:00`);
+    date.setDate(date.getDate() + 1);
+    return dayKey(date);
+  }
+  function dateRanges(dates) {
+    const ranges = [];
+    for (const date of [...new Set(dates)].sort()) {
+      const last = ranges.at(-1);
+      if (last && nextDay(last.end) === date) last.end = date;
+      else ranges.push({ start: date, end: date });
+    }
+    return ranges.map(({ start, end }) => start === end ? start : `${start}~${end}`).join('、');
   }
   function rowInvoice(claim, entry) {
     const expense = (claim.expenses || []).find(e => e.id === entry.expenseID);
@@ -386,47 +604,92 @@
     return (claims || []).filter(claim => {
       if (filter.kind && claim.kind !== filter.kind) return false;
       if (filter.status && claim.savedStatus !== filter.status) return false;
-      if (filter.period) {
-        const dates = claim.kind === '补助' ? [dayKey(claim.createdAt)] : reimbursementDates(claim);
-        if (dates.length && !dates.some(date => date.startsWith(filter.period))) return false;
-        if (!dates.length && !dayKey(claim.createdAt).startsWith(filter.period)) return false;
-      }
+      if (filter.period && !claimPeriodDate(claim).startsWith(filter.period)) return false;
       if (!search) return true;
-      const haystack = [claim.title, claim.department, claim.tripPurpose, claim.reimbursementPurpose, claim.note, ...(claim.travelerNames || [])].join(' ').toLowerCase();
-      return haystack.includes(search);
+      return [claim.title, claim.note, ...(claim.travelerNames || [])].some(value => String(value || '').toLowerCase().includes(search));
     }).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   }
 
   function summaryText(claim, person = null) {
-    const title = person ? `${claim.title} · ${person}` : claim.title;
-    const lines = [title, `类型：${displayKind(claim.kind)}报销`, `状态：${claim.savedStatus}`];
-    if (claim.kind === '出差') {
-      lines.push(`部门：${claim.department || '未填写'}`, `出差人：${person || (claim.travelerNames || []).join('、') || '未填写'}`, `事由：${claim.tripPurpose || '未填写'}`);
+    if (claim.kind === '出差') return tripSummaryText(claim, person);
+    const lines = [claim.title, `类型：${displayKind(claim.kind)}报销`,
+      `报销人：${(claim.travelerNames || []).join('、')}`, `用途：${ledgerPurpose(claim)}`];
+    const meal = claim.kind === '餐补';
+    if (meal) {
+      lines.push(`日期：${dateRanges(claim.dates || []) || '未选择日期'}（${reimbursementDayCount(claim)} 天）`);
+      for (const expense of claim.expenses) {
+        lines.push(`报销计算：${expenseDays(expense, claim)} 天 × ${formatMoney(expense.unitPrice)} = ${inputMoney(expenseTotal(expense, claim))}`);
+      }
     } else {
-      lines.push(`报销人：${(claim.travelerNames || []).join('、') || '未填写'}`, `用途：${ledgerPurpose(claim) || '未填写'}`);
-    }
-    if (claim.kind !== '补助') lines.push(`日期：${(reimbursementDates(claim).join('、') || '未选择')}（${person ? personDays(claim, person) : reimbursementDayCount(claim)} 天）`);
-    lines.push('', '费用明细');
-    const expenses = person ? personExpenses(claim, person) : claim.expenses;
-    for (const expense of expenses || []) {
-      const route = ['火车', '飞机'].includes(expense.kind) ? ` ${expense.departureTime || ''} ${expense.origin || '未填起点'} → ${expense.arrivalTime || ''} ${expense.destination || '未填终点'}` : '';
-      const day = ['出差补助', '餐补'].includes(expense.kind) ? ` ${expenseDays(expense, claim)}天 × ${formatMoney(expense.unitPrice)}` : '';
-      lines.push(`· ${expense.kind}${route}${day}：${formatMoney(expenseTotal(expense, claim))}${expense.note ? `（${expense.note}）` : ''}`);
+      lines.push(`报销总额（单独填写）：${inputMoney(claimTotal(claim))}`);
     }
     lines.push('', '报销清单');
-    const rows = ledgerRows(claim).filter(row => !person || row.claimant === person);
-    if (!rows.length) lines.push('暂无发票');
+    const rows = ledgerRows(claim);
     rows.forEach((row, index) => {
-      lines.push(`${index + 1}. ${row.date} · ${row.claimant || '未填写'} · ${row.detail || '未填写'}`);
-      lines.push(`   发票号码：${row.invoice?.number || '未识别'}；票面 ${formatMoney(row.invoice?.amount || 0)}；报销单 ${formatMoney(row.reimbursementAmount || 0)}`);
+      lines.push(`${index + 1}、${row.date} · ${row.claimant || '未填写'}`, `    发票号码：${row.invoice?.number || '未填写'}`,
+        `    发票金额：${inputMoney(row.invoice?.amount)}；报销单金额：${inputMoney(row.reimbursementAmount)}`);
+      if (row.detail) lines.push(`    明细：${row.detail}`);
     });
-    lines.push('', `报销总额：${formatMoney(claimTotal(claim))}`, `发票总额：${formatMoney(invoiceTotal(claim))}`, `发票数量：${invoiceCount(claim)} 份`, `差额：${formatMoney(difference(claim))}`);
+    const total = inputMoney(claimTotal(claim));
+    lines.push('', `*总数：${invoiceCount(claim)} 张`, `*总额：${meal ? `${total}=${total}` : total}`,
+      `*发票金额：${inputMoney(invoiceTotal(claim))}`, `*清单报销单金额合计：${inputMoney(rows.reduce((sum, row) => sum + row.reimbursementAmount, 0))}`,
+      `*差额（总额－发票金额）：${inputMoney(difference(claim))}`);
+    if (claim.note) lines.push('', `备注：${claim.note}`);
+    return lines.join('\n');
+  }
+
+  function tripSummaryText(claim, person) {
+    const identity = person === '未分配' ? null : person;
+    const expenses = person ? personExpenses(claim, identity) : claim.expenses;
+    const dates = person ? personDates(claim, identity) : reimbursementDates(claim);
+    const names = (claim.travelerNames || []).join('、') || (claim.travelers ? '历史记录，尚未填写姓名' : '未填写');
+    const lines = [claim.title, '类型：出差报销', `出差人：${person || `${names}（${claim.travelers || 0} 人）`}`,
+      `日期：${dateRanges(dates) || '未选择日期'}（${person ? dates.length : reimbursementDayCount(claim)} 天）`];
+    const sum = values => values.reduce((total, amount) => total + amount, 0);
+    const formula = values => `${values.map(inputMoney).join('+') || '0.00'}=${inputMoney(sum(values))}`;
+    const totals = [];
+    let groups = 0;
+    for (const kind of expenseTypeOrder(claim)) {
+      const group = expenses.filter(expense => expense.kind === kind);
+      if (!group.length) continue;
+      lines.push('', `${++groups}、${kind}`);
+      if (['火车', '飞机'].includes(kind)) {
+        const routes = new Map();
+        for (const expense of group) {
+          const route = `${expense.origin || '未填起点'}-${expense.destination || '未填终点'}`;
+          if (!routes.has(route)) routes.set(route, []);
+          routes.get(route).push(expenseTotal(expense, claim));
+        }
+        for (const [route, amounts] of routes) lines.push(`    ${route}：${formula(amounts)}`);
+      } else {
+        for (const expense of group) {
+          if (kind === '出差补助' || kind === '住宿') {
+            lines.push(`    时间：${dateRanges(expenseDates(expense, claim)) || '未选择日期'}`);
+          }
+          const description = kind === '住宿' ? `住宿总价（${expenseDays(expense, claim)} 晚）` :
+            kind === '出差补助' ? `${expense.claimant ? 1 : (claim.travelers || 0)} 人 × ${formatMoney(expense.unitPrice)} × ${expenseDays(expense, claim)} 天` : '按实际交通费用';
+          lines.push(`    ${description} = ${inputMoney(expenseTotal(expense, claim))}`);
+          if (expense.note) lines.push(`    说明：${expense.note}`);
+        }
+      }
+      const invoices = group.flatMap(expense => expense.invoices);
+      if (kind !== '出差补助' || invoices.length) {
+        lines.push(`    张数：${invoices.length} 张；票面金额：${inputMoney(sum(invoices.map(invoice => Number(invoice.amount || 0))))}`);
+      }
+      const amounts = group.map(expense => expenseTotal(expense, claim));
+      lines.push(`    共计：${formula(amounts)}`);
+      totals.push(sum(amounts));
+    }
+    const invoices = expenses.flatMap(expense => expense.invoices);
+    const face = sum(invoices.map(invoice => Number(invoice.amount || 0)));
+    lines.push('', `*总数：${invoices.length} 张`, `*总额：${formula(totals)}`,
+      `*发票金额：${inputMoney(face)}`, `*差额（总额－发票金额）：${inputMoney(sum(totals) - face)}`);
     if (claim.note) lines.push('', `备注：${claim.note}`);
     return lines.join('\n');
   }
 
   function stats(claims, period = '') {
-    const records = (claims || []).filter(claim => !period || (claim.kind === '补助' ? dayKey(claim.createdAt) : (reimbursementDates(claim)[0] || dayKey(claim.createdAt))).startsWith(period));
+    const records = (claims || []).filter(claim => !period || claimPeriodDate(claim).startsWith(period));
     return {
       records,
       days: records.filter(c => c.kind !== '补助').reduce((sum, c) => sum + reimbursementDayCount(c), 0),
@@ -467,23 +730,24 @@
     const sourceStem = String(attachment.sourceName || attachment.name || '附件').replace(/\.[^.]+$/, '');
     const date = (expense.dates || claim.dates || [])[0] || dayKey(claim.createdAt);
     const replacements = {
-      '{报销人}': expense.claimant || claim.travelerNames?.[0] || '', '{发票号码}': attachment.number || '',
-      '{行程单号}': attachment.number || '', '{报销名称}': claim.title || '', '{费用类型}': expense.kind || '',
+      '{报销人}': expense.claimant || claim.travelerNames?.[0] || '', '{发票号码}': attachment.number || sourceStem,
+      '{行程单号}': attachment.number || sourceStem, '{报销名称}': claim.title || '', '{费用类型}': expense.kind || '',
       '{原文件名}': sourceStem, '{日期}': date
     };
     let base = String(pattern || '{报销人}{发票号码}').replace(/\{[^}]+\}/g, token => replacements[token] ?? token).trim();
     if (!base) base = sourceStem;
     const ext = String(attachment.name || '').match(/\.[^.]+$/)?.[0] || '';
-    return base.toLowerCase().endsWith(ext.toLowerCase()) ? base : base + ext;
+    if (ext && base.toLowerCase().endsWith(ext.toLowerCase())) base = base.slice(0, -ext.length);
+    return sanitizeFilename(base).slice(0, 100) + ext;
   }
 
   return {
     KINDS, TRIP_TYPES, STATUSES, TYPE_LABEL, uuid, clone, pad, dayKey, compactDate, displayKind, classifyInvoice,
-    normalizeRecognitionText, documentRole, invoiceNumber, invoiceAmount, cityFromStation, trainRoute, railTimes, recognizeDocument,
+    normalizeRecognitionText, documentRole, invoiceNumber, invoiceKey, invoiceAmount, cityFromStation, trainRoute, railTimes, recognizeDocument, recognizeInvoiceDate,
     parseCents, centsFromNumber, inputMoney, formatMoney, chineseMoney, defaultSettings,
-    createClaim, makeExpense, uniqueNames, normalize, syncLedger, expenseDays, expenseTotal,
+    createClaim, makeExpense, ensureTripSubsidies, setTripTravelers, uniqueNames, normalize, syncLedger, expenseDates, expenseDays, expenseTotal, synchronizeInvoiceTotal,
     claimTotal, invoiceTotal, invoiceCount, difference, personNames, personExpenses, personDates,
-    personDays, reimbursementDayCount, reimbursementDates, recordDetail, ledgerPurpose,
-    expenseTypeOrder, ledgerRows, filterClaims, summaryText, stats, sanitizeFilename, uniqueFilename, itineraryPrintCrop, attachFilename
+    personDays, reimbursementDayCount, reimbursementDates, recordDetail, recordListDetail, ledgerPurpose, claimPeriodDate,
+    expenseTypeOrder, railDay, effectiveArrivalDate, nextDay, dateRanges, ledgerRows, filterClaims, summaryText, stats, sanitizeFilename, uniqueFilename, itineraryPrintCrop, attachFilename
   };
 });

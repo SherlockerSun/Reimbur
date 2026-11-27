@@ -5,7 +5,7 @@ import AppKit
 @main struct ReimburApp: App {
     @StateObject private var store = ClaimStore(root: ProcessInfo.processInfo.environment["REIMBUR_DATA_DIR"].map { URL(fileURLWithPath: $0) })
     var body: some Scene {
-        WindowGroup("Reimbur · 轻记报销") {
+        WindowGroup("Reimbur") {
             WorkspaceView().environmentObject(store)
                 .frame(minWidth: 1180, minHeight: 760)
                 .preferredColorScheme(.light)
@@ -33,8 +33,10 @@ struct WorkspaceView: View {
     @AppStorage("menuCollapsed") private var menuCollapsed = false
     @AppStorage("startupPage") private var startupPage = "home"
     @AppStorage("sidebarCaption") private var sidebarCaption = AppPreferences.defaultCaption
+    @StateObject private var utilitySession = UtilityToolsSession()
     @State private var didAppear = false
     @State private var home = true
+    @State private var toolsVisible = false
     @State private var filter: ClaimKind?
     @State private var expandedStatuses: Set<ClaimStatus> = [.unreimbursed]
     @State private var selectedID: UUID?
@@ -45,6 +47,8 @@ struct WorkspaceView: View {
     @State private var deleting = Set<UUID>()
     @State private var renaming: UUID?
     @State private var newTitle = ""
+    @State private var invoiceImportTarget: Claim?
+    @State private var importedClaim: Claim?
     private var filtered: [Claim] {
         store.claims.filter(ClaimRecordFilter(kind: filter, status: nil, period: period, search: search).matches)
             .sorted { $0.createdAt > $1.createdAt }
@@ -57,16 +61,20 @@ struct WorkspaceView: View {
             sidebar
             if store.showSettings {
                 SettingsView()
+            } else if toolsVisible {
+                UtilityToolsView(session: utilitySession)
             } else if home {
                 DashboardView(claims: store.claims, period: $period)
             } else {
-                recordPanel
-                detailPane
+                RecordSplitView(recordsCollapsed: recordsCollapsed, records: recordPanel, detail: detailPane)
+                    .animation(.easeInOut(duration: 0.32), value: recordsCollapsed)
             }
         }
-        .animation(.easeInOut(duration: 0.32), value: recordsCollapsed)
         .animation(.easeInOut(duration: 0.26), value: menuCollapsed)
         .background(Palette.canvas).foregroundStyle(Palette.ink).textFieldStyle(.roundedBorder)
+        .sheet(item: $invoiceImportTarget) { claim in
+            InvoiceImportDialog(claim: claim) { importedClaim = $0 }
+        }
         .alert("操作未完成", isPresented: Binding(get: { store.errorMessage != nil }, set: { if !$0 { store.errorMessage = nil } })) {
             Button("知道了") { store.errorMessage = nil }
         } message: { Text(store.errorMessage ?? "") }
@@ -112,7 +120,7 @@ struct WorkspaceView: View {
         }
         .onChange(of: store.claims.map(\.id)) { old, new in
             if let added = new.first(where: { !old.contains($0) }) {
-                store.showSettings = false; home = false; selectedID = added; period = ClaimPeriodFilter(); search = ""
+                store.showSettings = false; home = false; toolsVisible = false; selectedID = added; period = ClaimPeriodFilter(); search = ""
                 if let kind = store.claims.first(where: { $0.id == added })?.kind, filter != nil && filter != kind { filter = kind }
             } else if !new.contains(selectedID ?? UUID()) { selectedID = filtered.first?.id }
             checked.formIntersection(new)
@@ -124,14 +132,14 @@ struct WorkspaceView: View {
     }
 
     private var detailPane: some View {
-        ZStack(alignment: .topLeading) {
-            detailContent.frame(maxWidth: .infinity, maxHeight: .infinity)
-            recordToggle.padding(.leading, 6).padding(.top, 5)
-        }
+        detailContent.frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .topLeading) {
+                recordToggle.padding(.leading, 6).padding(.top, 5)
+            }
     }
     @ViewBuilder private var detailContent: some View {
         if let claim = store.claims.first(where: { $0.id == selectedID }) {
-            ClaimEditor(claim: claim).id(claim.id)
+            ClaimEditor(claim: claim, importedClaim: importedClaim) { invoiceImportTarget = $0 }.id(claim.id)
         } else {
             VStack(spacing: 18) {
                 Image(systemName: "doc.text.below.ecg").font(.system(size: 48, weight: .light)).foregroundStyle(Palette.accent)
@@ -148,13 +156,16 @@ struct WorkspaceView: View {
                 else { Text("Reimbur").font(.system(size: 22, weight: .semibold, design: .rounded)) }
             }.frame(maxWidth: .infinity, alignment: menuCollapsed ? .center : .leading)
                 .frame(height: 28).padding(.bottom, 25)
-            SidebarItem(title: "首页", icon: "house", selected: home && !store.showSettings, compact: menuCollapsed) {
-                store.showSettings = false; home = true; batch = false; checked = []
+            SidebarItem(title: "首页", icon: "house", selected: home && !store.showSettings && !toolsVisible, compact: menuCollapsed) {
+                store.showSettings = false; toolsVisible = false; home = true; batch = false; checked = []
             }
-            SidebarItem(title: "全部记录", icon: "tray.full", selected: !home && !store.showSettings && filter == nil, count: store.claims.count, compact: menuCollapsed) { navigate(nil) }
+            SidebarItem(title: "全部记录", icon: "tray.full", selected: !home && !store.showSettings && !toolsVisible && filter == nil, count: store.claims.count, compact: menuCollapsed) { navigate(nil) }
             ForEach(ClaimKind.allCases) { kind in
-                SidebarItem(title: "\(kind.displayName)报销", icon: kind.icon, selected: !home && !store.showSettings && filter == kind,
+                SidebarItem(title: "\(kind.displayName)报销", icon: kind.icon, selected: !home && !store.showSettings && !toolsVisible && filter == kind,
                             count: store.claims.filter { $0.kind == kind }.count, compact: menuCollapsed) { navigate(kind) }
+            }
+            SidebarItem(title: "常用工具", icon: "wrench.and.screwdriver", selected: toolsVisible && !store.showSettings, compact: menuCollapsed) {
+                store.showSettings = false; toolsVisible = true; batch = false; checked = []
             }
             Spacer()
             if !menuCollapsed {
@@ -177,19 +188,12 @@ struct WorkspaceView: View {
             .buttonStyle(.plain).foregroundStyle(Palette.muted)
             .help(recordsCollapsed ? "展开报销记录列表" : "收起报销记录列表")
             .accessibilityLabel(recordsCollapsed ? "展开报销记录列表" : "收起报销记录列表")
-            .animation(.easeInOut(duration: 0.32), value: recordsCollapsed)
     }
     private var recordPanel: some View {
         HStack(spacing: 0) {
             recordList
             Divider().opacity(0.5)
         }
-        .frame(width: 321)
-        .frame(width: recordsCollapsed ? 0 : 321, alignment: .trailing)
-        .clipped()
-        .allowsHitTesting(!recordsCollapsed)
-        .disabled(recordsCollapsed)
-        .accessibilityHidden(recordsCollapsed)
     }
     private var recordList: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -326,7 +330,7 @@ struct WorkspaceView: View {
         }
     }
     private func row(_ claim: Claim) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 10) {
             Button {
                 if batch { if checked.contains(claim.id) { checked.remove(claim.id) } else { checked.insert(claim.id) } }
                 else { selectedID = claim.id }
@@ -339,20 +343,19 @@ struct WorkspaceView: View {
                     }
                     Text(claim.title.isEmpty ? "未命名报销" : claim.title).font(.system(size: 13, weight: .medium)).lineLimit(2).multilineTextAlignment(.leading)
                     Text(Money.format(claim.total)).font(.system(size: 17, weight: .semibold, design: .rounded))
-                    Text(claim.recordListDetail).font(.system(size: 10)).foregroundStyle(Palette.muted)
-                        .lineLimit(1).minimumScaleFactor(0.75)
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(14)
-                    .padding(.bottom, -5).contentShape(Rectangle())
+                }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }.buttonStyle(.plain)
-            HStack {
+            HStack(spacing: 8) {
                 if batch {
                     Toggle("选择记录", isOn: Binding(get: { checked.contains(claim.id) }, set: { if $0 { checked.insert(claim.id) } else { checked.remove(claim.id) } }))
                         .toggleStyle(.checkbox).labelsHidden()
                 }
+                Text(claim.recordListDetail).font(.system(size: 10)).foregroundStyle(Palette.muted)
+                    .lineLimit(1).minimumScaleFactor(0.75)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 ClaimStatusMenu(status: claim.status) { store.setStatus($0, for: claim.id) }
-                Spacer()
-            }.padding(.horizontal, 14).padding(.bottom, 10)
-        }.frame(maxWidth: .infinity)
+            }
+        }.padding(14).frame(maxWidth: .infinity)
             .background(claim.status.color.opacity(selectedID == claim.id ? 0.12 : 0.035), in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(claim.status.color.opacity(selectedID == claim.id ? 0.6 : 0.18)))
             .overlay(alignment: .leading) { Capsule().fill(claim.status.color).frame(width: 3).padding(.vertical, 12) }
@@ -368,7 +371,7 @@ struct WorkspaceView: View {
                     else { store.previewReimbursementForm(claim) }
                 }
                 Button("导入发票", systemImage: "tray.and.arrow.down") {
-                    _ = store.chooseAllInvoices(for: claim)
+                    invoiceImportTarget = claim
                 }.disabled(store.exporting)
                 Button("导出发票", systemImage: "folder") { store.exportInvoices(claim) }
                     .disabled(store.exporting || claim.invoiceCount == 0)
@@ -384,11 +387,45 @@ struct WorkspaceView: View {
             }
     }
     private func navigate(_ kind: ClaimKind?) {
-        store.showSettings = false; home = false; filter = kind; batch = false; checked = []
+        store.showSettings = false; toolsVisible = false; home = false; filter = kind; batch = false; checked = []
         if !filtered.contains(where: { $0.id == selectedID }) { selectedID = filtered.first?.id }
     }
     private func create(_ kind: ClaimKind) {
-        if let id = store.create(kind, defaults: ExpenseDefaults.saved()) { store.showSettings = false; home = false; selectedID = id; search = ""; period = ClaimPeriodFilter(); batch = false; checked = [] }
+        if let id = store.create(kind, defaults: ExpenseDefaults.saved()) { store.showSettings = false; toolsVisible = false; home = false; selectedID = id; search = ""; period = ClaimPeriodFilter(); batch = false; checked = [] }
+    }
+}
+
+private struct RecordSplitView<Records: View, Detail: View>: View, Animatable {
+    private static var expandedWidth: CGFloat { 321 }
+    private let recordsCollapsed: Bool
+    private let records: Records
+    private let detail: Detail
+    private var recordWidth: CGFloat
+
+    init(recordsCollapsed: Bool, records: Records, detail: Detail) {
+        self.recordsCollapsed = recordsCollapsed
+        self.records = records
+        self.detail = detail
+        recordWidth = recordsCollapsed ? 0 : Self.expandedWidth
+    }
+
+    var animatableData: CGFloat {
+        get { recordWidth }
+        set { recordWidth = newValue }
+    }
+
+    var body: some View {
+        // Lay out the list and detail together at each intermediate width.
+        HStack(spacing: 0) {
+            records
+                .frame(width: Self.expandedWidth)
+                .frame(width: recordWidth, alignment: .trailing)
+                .clipped()
+                .allowsHitTesting(!recordsCollapsed)
+                .disabled(recordsCollapsed)
+                .accessibilityHidden(recordsCollapsed)
+            detail
+        }
     }
 }
 

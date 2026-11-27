@@ -23,9 +23,13 @@ struct ClaimEditor: View {
     @State private var selectedExpenseRows: Set<UUID> = []
     @State private var expenseBatchAction: ExpenseBatchAction?
     private let source: Claim
+    private let importedClaim: Claim?
+    private let requestInvoiceImport: (Claim) -> Void
 
-    init(claim: Claim) {
+    init(claim: Claim, importedClaim: Claim? = nil, requestInvoiceImport: @escaping (Claim) -> Void = { _ in }) {
         source = claim
+        self.importedClaim = importedClaim
+        self.requestInvoiceImport = requestInvoiceImport
         _draft = State(initialValue: claim.withPeopleAssigned.withDirectHotelTotals.withInvoiceLedger.withAllowanceTotal)
         _selectedKind = State(initialValue: claim.expenseGroups.first?.kind)
     }
@@ -64,6 +68,11 @@ struct ClaimEditor: View {
             }
         }
         .onChange(of: draft) { _, new in saved = store.save(new) }
+        .onChange(of: importedClaim) { _, updated in
+            guard let updated, updated.id == draft.id else { return }
+            draft = updated
+            selectedKind = draft.expenseGroups.first(where: { $0.kind.acceptsInvoices })?.kind ?? selectedKind
+        }
         .onChange(of: source.title) { _, new in if draft.title != new { draft.title = new } }
         .onChange(of: source.status) { _, new in if draft.status != new { draft.status = new } }
         .confirmationDialog("删除这项费用及其发票附件？", isPresented: Binding(get: { deletingExpense != nil }, set: { if !$0 { deletingExpense = nil } }), titleVisibility: .visible, presenting: deletingExpense) { id in
@@ -114,7 +123,7 @@ struct ClaimEditor: View {
             Spacer(minLength: 12)
             if saved { Label("已自动保存", systemImage: "checkmark.circle.fill").font(.system(size: 10)).foregroundStyle(Palette.muted) }
             else { Button("重试保存") { saved = store.save(draft) }.foregroundStyle(.red) }
-            Button { importAllInvoices() } label: { Label("导入发票", systemImage: "tray.and.arrow.down").padding(.vertical, 4) }
+            Button { requestInvoiceImport(draft) } label: { Label("导入发票", systemImage: "tray.and.arrow.down").padding(.vertical, 4) }
                 .buttonStyle(ExportButtonStyle(color: .orange))
                 .disabled(!saved || store.exporting)
             Button { store.exportInvoices(draft) } label: { Label("导出发票", systemImage: "folder").padding(.vertical, 4) }
@@ -126,7 +135,9 @@ struct ClaimEditor: View {
     }
 
     private var metrics: some View {
-        ReimbursementMetrics(days: draft.kind == .allowance ? nil : draft.reimbursementDayCount, total: draft.total, invoiceTotal: draft.invoiceTotal, invoiceCount: draft.invoiceCount)
+        ReimbursementMetrics(days: draft.kind == .allowance ? nil : draft.reimbursementDayCount,
+                             total: draft.total, invoiceTotal: draft.invoiceTotal, invoiceCount: draft.invoiceCount,
+                             showsInvoiceShortfall: draft.kind != .trip)
     }
     private var basicInfo: some View {
         Card(fillHeight: true, spacing: draft.kind == .meal ? 10 : 16) {
@@ -159,7 +170,7 @@ struct ClaimEditor: View {
                 HStack(spacing: 12) {
                     Text("报销总额（元）").font(.system(size: 11, weight: .medium)).foregroundStyle(Palette.muted)
                         AmountField(cents: Binding(get: { draft.total }, set: { draft.allowanceAmount = $0 }))
-                        .frame(width: 160).accessibilityLabel("其他报销总额")
+                        .frame(width: 160).accessibilityLabel("\(draft.kind.displayName)报销总额")
                     Text("单独填写，与清单金额独立").font(.system(size: 11)).foregroundStyle(Palette.muted)
                     Spacer(minLength: 0)
                 }
@@ -359,15 +370,6 @@ struct ClaimEditor: View {
         })
     }
 
-    private func importAllInvoices() {
-        Task { @MainActor in
-            await Task.yield()
-            if let updated = store.chooseAllInvoices(for: draft) {
-                draft = updated
-                selectedKind = draft.expenseGroups.first(where: { $0.kind.acceptsInvoices })?.kind ?? selectedKind
-            }
-        }
-    }
     private func renameBatchAttachments(_ expenseIDs: Set<UUID>, _ claimant: String) {
         var renamed = Set<UUID>()
         for expense in draft.expenses where expenseIDs.contains(expense.id) {

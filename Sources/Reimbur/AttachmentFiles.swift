@@ -1,7 +1,22 @@
 import AppKit
 import Compression
 import PDFKit
+import UniformTypeIdentifiers
 import Vision
+
+enum InvoiceFileTypes {
+    static let images: [UTType] = [.png, .jpeg, .heic, .tiff, .bmp, .gif]
+    static let invoices: [UTType] = [.pdf] + images
+}
+
+enum InvoiceImagePDF {
+    static func document(image: NSImage, filename: String) throws -> PDFDocument {
+        guard let page = PDFPage(image: image) else { throw ReimburError("无法将 \(filename) 转换为 PDF。") }
+        let document = PDFDocument()
+        document.insert(page, at: 0)
+        return document
+    }
+}
 
 // Settings are read when a record or attachment is created, so existing data keeps its values.
 enum AppPreferences {
@@ -27,6 +42,8 @@ struct TripImportFile {
     var invoiceNumber: String?
     var orderNumber: String?
     var suggestedKind: ExpenseKind?
+    var invoiceAmount: Int64? = nil
+    var invoiceDate: String? = nil
 }
 
 enum TripImportRecognition {
@@ -42,24 +59,27 @@ enum TripImportRecognition {
         if ["行程单", "行程明细", "行程证明", "用车明细"].contains(where: { filename.contains($0) }) { return .itinerary }
         return .invoice
     }
-    static func inspect(_ source: URL, kind: ExpenseKind? = nil) throws -> TripImportFile {
+    static func inspect(_ source: URL, kind: ExpenseKind? = nil, forUtility: Bool = false) throws -> TripImportFile {
         let scoped = source.startAccessingSecurityScopedResource()
         defer { if scoped { source.stopAccessingSecurityScopedResource() } }
         var text = ""
         var role: ExpenseAttachmentRole = .invoice
+        var scannedText = ""
         if source.pathExtension.lowercased() == "pdf" {
             guard let pdf = PDFDocument(url: source), !pdf.isLocked, pdf.pageCount > 0 else {
                 throw ReimburError("\(source.lastPathComponent) 不是有效的 PDF，或文件已加密。")
             }
             text = (0..<min(pdf.pageCount, 2)).compactMap { pdf.page(at: $0)?.string }.joined(separator: "\n")
             if kind == nil || kind == .taxi {
-                if text.trimmingCharacters(in: .whitespacesAndNewlines).count < 12 {
+                let initialRole = Self.role(text: text, filename: source.lastPathComponent)
+                if text.trimmingCharacters(in: .whitespacesAndNewlines).count < 12 ||
+                    (forUtility && initialRole == .invoice && (AttachmentNaming.labeledNumber(in: text, role: .invoice) == nil || AttachmentRecognition.amount(in: text) == nil)) {
                     for index in 0..<min(pdf.pageCount, 2) {
                         guard let page = pdf.page(at: index) else { continue }
-                        text += "\n" + AttachmentRecognition.recognizedText(image: page.thumbnail(of: NSSize(width: 1800, height: 2400), for: .mediaBox))
+                        scannedText += "\n" + AttachmentRecognition.recognizedText(image: page.thumbnail(of: NSSize(width: 1800, height: 2400), for: .mediaBox))
                     }
                 }
-                role = Self.role(text: text, filename: source.lastPathComponent)
+                role = Self.role(text: text + scannedText, filename: source.lastPathComponent)
             }
         } else {
             guard let image = NSImage(contentsOf: source), image.isValid else {
@@ -68,10 +88,27 @@ enum TripImportRecognition {
             text = AttachmentRecognition.recognizedText(image: image)
             role = Self.role(text: text, filename: source.lastPathComponent)
         }
+        let combined = text + scannedText
+        let filename = source.deletingPathExtension().lastPathComponent
+        let suggestedKind: ExpenseKind? = role == .itinerary ? .taxi : classify(text: combined, filename: filename)
         return TripImportFile(source: source, role: role,
-                              invoiceNumber: AttachmentNaming.number(in: text, filename: source.lastPathComponent, role: .invoice),
-                              orderNumber: AttachmentNaming.number(in: text, filename: source.lastPathComponent, role: .itinerary),
-                              suggestedKind: role == .itinerary ? .taxi : classify(text: text, filename: source.lastPathComponent))
+                              invoiceNumber: AttachmentNaming.number(in: combined, filename: filename, role: .invoice),
+                              orderNumber: forUtility ? AttachmentNaming.orderNumber(in: combined) : AttachmentNaming.number(in: combined, filename: filename, role: .itinerary),
+                              suggestedKind: suggestedKind,
+                              invoiceAmount: forUtility && role == .invoice ? AttachmentRecognition.amount(in: text) ?? AttachmentRecognition.amount(in: scannedText) : nil,
+                              invoiceDate: forUtility && role == .invoice ? invoiceDate(in: combined, kind: suggestedKind) : nil)
+    }
+
+    private static func invoiceDate(in text: String, kind: ExpenseKind?) -> String? {
+        if kind == .train, let departure = RailTimes.recognize(text)?.departure { return departure }
+        let normalized = text.folding(options: .widthInsensitive, locale: Locale(identifier: "zh_CN"))
+        let pattern = #"(?:开\s*票\s*(?:日\s*期|时\s*间)|填\s*开\s*日\s*期)[:：\s]*((?:19|20)[0-9]{2})\s*[年/.-]\s*([0-9]{1,2})\s*[月/.-]\s*([0-9]{1,2})"#
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: normalized, range: NSRange(normalized.startIndex..., in: normalized)) else { return nil }
+        let parts = (1...3).compactMap { Range(match.range(at: $0), in: normalized).flatMap { Int(normalized[$0]) } }
+        guard parts.count == 3 else { return nil }
+        let key = String(format: "%04d-%02d-%02d", parts[0], parts[1], parts[2])
+        return DayKey.date(key).map(DayKey.string) == key ? key : nil
     }
 
     static func classify(text: String, filename: String) -> ExpenseKind? {
@@ -128,16 +165,54 @@ struct AttachmentNaming {
         return candidate
     }
     static func number(in text: String, filename: String = "", role: ExpenseAttachmentRole) -> String? {
-        func first(_ pattern: String, in value: String, capture: Int = 1) -> String? {
-            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
-                  let match = regex.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)),
-                  let range = Range(match.range(at: capture), in: value) else { return nil }
-            return String(value[range]).replacingOccurrences(of: " ", with: "")
+        let filename = filename.folding(options: .widthInsensitive, locale: Locale(identifier: "zh_CN"))
+        return labeledNumber(in: text, role: role)
+            ?? fallbackNumber(in: text)
+            ?? uniqueMatch(#"(?<![0-9])([0-9]{20})(?![0-9])"#, in: filename)
+            ?? uniqueDateFreeShortNumber(in: filename)
+    }
+    static func labeledNumber(in text: String, role: ExpenseAttachmentRole) -> String? {
+        let text = text.folding(options: .widthInsensitive, locale: Locale(identifier: "zh_CN"))
+        if role == .itinerary, let order = orderNumber(in: text) { return order }
+        let label = #"(?:发\s*票\s*(?:号(?:\s*码)?|编\s*号)|票\s*据\s*号\s*码)[:\s]*"#
+        // OCR and PDF text extraction can split a number into multiple runs on the same line.
+        let digits = #"((?>[0-9]+(?:[\p{Zs}\t-]+[0-9]+)*))(?![0-9A-Z.])"#
+        return matches(label + digits, in: text)
+            .map { $0.filter(\.isNumber) }
+            .first { $0.count == 8 || $0.count == 20 }
+    }
+    static func orderNumber(in text: String) -> String? {
+        let normalized = text.folding(options: .widthInsensitive, locale: Locale(identifier: "zh_CN"))
+        return matches(#"(?:行\s*程\s*单\s*(?:编\s*号|号)|订\s*单\s*号)[:\s]*([A-Z0-9-]{6,40})"#, in: normalized).first
+    }
+    private static func fallbackNumber(in text: String) -> String? {
+        let normalized = text.folding(options: .widthInsensitive, locale: Locale(identifier: "zh_CN"))
+        let lines = normalized.components(separatedBy: .newlines).filter {
+            $0.range(of: #"订\s*单|纳\s*税\s*人|信\s*用\s*代\s*码|备\s*注|加\s*油\s*:"#, options: .regularExpression) == nil
         }
-        if role == .itinerary, let value = first(#"(?:行\s*程\s*单\s*(?:编\s*号|号)|订\s*单\s*号)[：:\s]*([A-Z0-9-]{6,40})"#, in: text) { return value }
-        if let value = first(#"(?:发\s*票\s*(?:号\s*码|编\s*号)|票\s*据\s*号\s*码)[：:\s]*([0-9]{8,20})(?![0-9])"#, in: text) { return value }
-        if let value = first(#"(?<![0-9])([0-9]{20})(?![0-9])"#, in: text) { return value }
-        return first(#"(?<![0-9])([0-9]{20}|[0-9]{8})(?![0-9])"#, in: filename)
+        return uniqueMatch(#"(?<![A-Z0-9])([0-9]{20})(?![A-Z0-9])"#, in: lines.joined(separator: "\n"))
+    }
+    private static func uniqueDateFreeShortNumber(in filename: String) -> String? {
+        let candidates = matches(#"(?<![0-9])([0-9]{8})(?![0-9])"#, in: filename).filter { number in
+            let year = number.prefix(4)
+            let day = "\(year)-\(number.dropFirst(4).prefix(2))-\(number.suffix(2))"
+            guard ("1900"..."2099").contains(String(year)), let date = DayKey.date(day) else { return true }
+            return DayKey.string(date) != day
+        }
+        return unique(candidates)
+    }
+    private static func uniqueMatch(_ pattern: String, in value: String) -> String? {
+        unique(matches(pattern, in: value))
+    }
+    private static func unique(_ values: [String]) -> String? {
+        let candidates = Set(values)
+        return candidates.count == 1 ? candidates.first : nil
+    }
+    private static func matches(_ pattern: String, in value: String) -> [String] {
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else { return [] }
+        return regex.matches(in: value, range: NSRange(value.startIndex..., in: value)).compactMap { match in
+            Range(match.range(at: 1), in: value).map { String(value[$0]) }
+        }
     }
     static func number(in pdf: PDFDocument, source: URL, role: ExpenseAttachmentRole) -> String? {
         AttachmentRecognition.read(pdf: pdf, source: source, role: role).number
@@ -209,7 +284,9 @@ enum AttachmentRecognition {
     static func read(pdf: PDFDocument, source: URL, role: ExpenseAttachmentRole, kind: ExpenseKind? = nil) -> AttachmentMetadata {
         let text = (0..<min(pdf.pageCount, 2)).compactMap { pdf.page(at: $0)?.string }.joined(separator: "\n")
         var result = metadata(text: text, source: source, role: role, kind: kind)
-        guard result.number == nil || (role == .invoice && result.amount == nil) || (kind == .train && (result.route == nil || result.railTimes?.departure == nil)) else { return result }
+        var labeledNumber = AttachmentNaming.labeledNumber(in: text, role: role)
+        guard labeledNumber == nil || (role == .invoice && result.amount == nil) || (kind == .train && (result.route == nil || result.railTimes?.departure == nil)) else { return result }
+        var recognizedText = ""
         // Scans and PDFs with incomplete text layers are recognized locally, once for both fields.
         for index in 0..<min(pdf.pageCount, 2) {
             guard let page = pdf.page(at: index) else { continue }
@@ -217,15 +294,18 @@ enum AttachmentRecognition {
             guard bounds.width > 0, bounds.height > 0 else { continue }
             let scale = min(3, 2400 / max(bounds.width, bounds.height))
             let image = page.thumbnail(of: NSSize(width: bounds.width * scale, height: bounds.height * scale), for: .mediaBox)
-            let recognized = read(image: image, source: source, role: role, kind: kind)
-            result.number = result.number ?? recognized.number
+            let pageText = Self.recognizedText(image: image)
+            recognizedText += pageText + "\n"
+            let recognized = metadata(text: pageText, source: source, role: role, kind: kind)
+            labeledNumber = labeledNumber ?? AttachmentNaming.labeledNumber(in: pageText, role: role)
             result.amount = result.amount ?? recognized.amount
             result.route = result.route ?? recognized.route
             if let times = recognized.railTimes {
                 result.railTimes = RailTimes(departure: result.railTimes?.departure ?? times.departure, arrival: result.railTimes?.arrival ?? times.arrival)
             }
-            if result.number != nil && (role == .itinerary || result.amount != nil) && (kind != .train || (result.route != nil && result.railTimes?.departure != nil)) { break }
+            if labeledNumber != nil && (role == .itinerary || result.amount != nil) && (kind != .train || (result.route != nil && result.railTimes?.departure != nil)) { break }
         }
+        result.number = labeledNumber ?? AttachmentNaming.number(in: text + "\n" + recognizedText, filename: source.deletingPathExtension().lastPathComponent, role: role)
         return result
     }
     static func read(image: NSImage, source: URL, role: ExpenseAttachmentRole, kind: ExpenseKind? = nil) -> AttachmentMetadata {

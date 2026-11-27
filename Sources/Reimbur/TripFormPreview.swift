@@ -12,9 +12,8 @@ struct TripFormPreview: View {
                 PreviewIconButton(title: "缩小", icon: "minus.magnifyingglass") { command = FormPreviewCommand(action: .zoomOut) }
                 PreviewIconButton(title: "放大", icon: "plus.magnifyingglass") { command = FormPreviewCommand(action: .zoomIn) }
                 PreviewIconButton(title: "适应窗口", icon: "arrow.down.right.and.arrow.up.left") { command = FormPreviewCommand(action: .fit) }
+                PreviewIconButton(title: "保存", icon: "square.and.arrow.down") { command = FormPreviewCommand(action: .saveImage) }
             }.padding(.trailing, 38)
-            Text("出差人：" + (claim.travelerNames ?? []).joined(separator: "、"))
-                .font(.system(size: 11)).foregroundStyle(Palette.muted)
             InteractiveTripForm(data: TripFormData(claim: claim), command: command, close: close)
                 .clipShape(RoundedRectangle(cornerRadius: 9))
             Text("滚轮缩放 · 拖动空白处或按住空格平移 · 拖选文字后 ⌘C 复制")
@@ -34,16 +33,16 @@ struct TripFormPaper: View {
         var size: CGFloat = 16
         var border = true
         var bold = false
+        var rightAligned = false
     }
     var cells: [Cell] {
         var cells: [Cell] = []
         let left: CGFloat = 28, tableWidth = Self.width - 56
-        func cell(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat, _ text: String, size: CGFloat = 16, border: Bool = true, bold: Bool = false) {
-            cells.append(Cell(id: cells.count, rect: CGRect(x: x, y: y, width: width, height: height), text: text, size: size, border: border, bold: bold))
+        func cell(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat, _ text: String, size: CGFloat = 16, border: Bool = true, bold: Bool = false, rightAligned: Bool = false) {
+            cells.append(Cell(id: cells.count, rect: CGRect(x: x, y: y, width: width, height: height), text: text, size: size, border: border, bold: bold, rightAligned: rightAligned))
         }
         cell(left, 20, tableWidth, 48, "出 差 旅 费 报 销 单", size: 32, border: false, bold: true)
-        cell(left, 76, 820, 24, "行程日期：" + ClaimSummary.ranges(data.dates), size: 13, border: false)
-        cell(left + 820, 76, tableWidth - 820, 24, "报销日期：" + DayKey.string(data.claim.updatedAt) + "    附单据 " + String(data.invoiceCount) + " 张", size: 13, border: false)
+        cell(left, 76, tableWidth, 24, "报销日期：" + DayKey.chineseDisplay(DayKey.string(data.claim.updatedAt)), size: 13, border: false, rightAligned: true)
         cell(left, 106, 70, 44, "部门")
         cell(left + 70, 106, 220, 44, data.claim.department ?? "")
         cell(left + 290, 106, 80, 44, "出差人")
@@ -64,6 +63,7 @@ struct TripFormPaper: View {
         let titles = ["月", "日", "时", "地点", "月", "日", "时", "地点", "", "", "", "早", "中", "晚", "夜间", "金额", "早", "中", "晚", "金额", "项目", "单据", "金额"]
         for index in titles.indices where ![8, 9, 10].contains(index) { cell(x(index), y + header, widths[index], header, titles[index]) }
         func amount(_ value: Int64) -> String { value == 0 ? "" : Money.input(value) }
+        let subsidyAmount = amount(data.subsidy)
         for row in 0..<data.rowCount {
             var values = Array(repeating: "", count: widths.count)
             if data.legs.indices.contains(row) {
@@ -74,7 +74,7 @@ struct TripFormPaper: View {
                 values[9] = leg.invoices.isEmpty ? "" : String(leg.invoices.count)
                 values[10] = amount(leg.total(in: data.claim))
             }
-            values[15] = amount(data.subsidies[row, default: 0])
+            if row == 0 { values[15] = subsidyAmount }
             if data.otherCosts.indices.contains(row) {
                 let other = data.otherCosts[row]
                 values[20] = other.title
@@ -89,7 +89,7 @@ struct TripFormPaper: View {
             var value = ""
             if index == 9 { value = String(data.legs.reduce(0) { $0 + $1.invoices.count }) }
             if index == 10 { value = amount(data.fare) }
-            if index == 15 { value = amount(data.subsidy) }
+            if index == 15 { value = subsidyAmount }
             if index == 21 { value = String(data.otherCosts.reduce(0) { $0 + $1.count }) }
             if index == 22 { value = amount(data.otherTotal) }
             cell(x(index), totalY, widths[index], 42, value, bold: true)
@@ -114,8 +114,8 @@ struct TripFormPaper: View {
             Color.white
             ForEach(cells) { cell in
                 Text(cell.text).font(.custom("Songti SC", size: cell.size).weight(cell.bold ? .semibold : .regular))
-                    .foregroundStyle(.black).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.65)
-                    .padding(.horizontal, 4).frame(width: cell.rect.width, height: cell.rect.height)
+                    .foregroundStyle(.black).multilineTextAlignment(cell.rightAligned ? .trailing : .center).lineLimit(2).minimumScaleFactor(0.65)
+                    .padding(.horizontal, 4).frame(width: cell.rect.width, height: cell.rect.height, alignment: cell.rightAligned ? .trailing : .center)
                     .overlay { if cell.border { Rectangle().stroke(.black.opacity(0.85), lineWidth: 0.7) } }
                     .position(x: cell.rect.midX, y: cell.rect.midY)
             }

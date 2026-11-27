@@ -3,23 +3,36 @@
 const C = window.ReimburCore;
 const API = window.reimbur || createBrowserFallback();
 const STATUS_COLORS = { '未报销': '#f39a3f', '待审批': '#3f96ff', '已归档': '#35ad78' };
-const EXPENSE_ICONS = { '出差补助': 'banknote', '火车': 'train', '飞机': 'plane', '打车': 'car', '住宿': 'bed', '餐补': 'utensils', '补助': 'banknote' };
-const CLAIM_ICONS = { '出差': 'briefcase', '餐补': 'utensils', '补助': 'banknote' };
+const STATUS_ICONS = { '未报销': 'clock', '待审批': 'hourglass', '已归档': 'sealCheck' };
+const EXPENSE_ICONS = { '出差补助': 'banknote', '火车': 'train', '飞机': 'plane', '打车': 'car', '住宿': 'bed', '餐补': 'calendar', '补助': 'banknote' };
+const CLAIM_ICONS = { '出差': 'briefcase', '餐补': 'calendar', '补助': 'banknote' };
+const TRIP_CITIES = ['北京', '上海', '广州', '深圳', '杭州', '宁波', '南京', '苏州', '成都', '重庆', '武汉', '西安', '长沙', '郑州', '天津', '青岛', '厦门', '福州', '合肥', '济南', '昆明'];
+const EXPENSE_TABLE_COLUMNS = {
+  '出差补助': [['sequence', '序号', 48], ['person', '报销人', 120], ['days', '天数', 88], ['price', '单价（元 / 天）', 132], ['total', '合计（元）', 116], ['note', '备注', 280], ['operations', '操作', 108]],
+  '火车': [['sequence', '序号', 48], ['person', '报销人', 100], ['departure', '出发日期', 120], ['origin', '起始地', 104], ['arrival', '到达日期', 120], ['destination', '目的地', 104], ['number', '发票号码', 180], ['invoice', '发票', 280], ['amount', '发票金额（元）', 116], ['operations', '操作', 108]],
+  '飞机': [['sequence', '序号', 48], ['person', '报销人', 100], ['origin', '起始地', 104], ['destination', '目的地', 104], ['number', '发票号码', 180], ['invoice', '发票', 280], ['amount', '发票金额（元）', 116], ['operations', '操作', 108]],
+  '打车': [['sequence', '序号', 48], ['person', '报销人', 100], ['number', '发票号码', 180], ['invoice', '发票', 276], ['itinerary', '行程单', 276], ['amount', '发票金额（元）', 116], ['operations', '操作', 108]],
+  '住宿': [['sequence', '序号', 48], ['person', '报销人', 100], ['days', '入住晚数', 100], ['number', '发票号码', 180], ['invoice', '发票', 280], ['amount', '发票金额（元）', 116], ['operations', '操作', 108]]
+};
+const LEDGER_COLUMNS = [['sequence', '序号', 48], ['date', '日期', 144], ['person', '报销人', 100], ['number', '发票号码', 180], ['invoice', '发票', 280], ['amount', '发票金额（元）', 116], ['reimbursement', '报销单金额（元）', 132], ['detail', '明细', 140], ['purpose', '用途', 110], ['operations', '操作', 108]];
+const LEDGER_MINIMUMS = { sequence: 44, date: 140, person: 88, number: 160, invoice: 190, amount: 110, reimbursement: 124, detail: 100, purpose: 88 };
 const state = {
   claims: [], selectedId: null, view: 'home', kindFilter: null, status: '', recordYear: 0, recordMonth: 0,
   homeYear: 0, homeMonth: 0, search: '',
   batch: false, checked: new Set(), menuCollapsed: false, recordsCollapsed: false, allRecords: false,
   selectedExpenseType: '出差补助', calendarMonth: new Date(), ledgerSort: { column: '', ascending: null },
   settings: loadSettings(), dataPath: null, appVersion: '1.0.0', busy: false, personTab: '总览',
-  pagination: {}, expenseBatch: false, checkedExpenses: new Set(), ledgerBatch: false, checkedLedger: new Set()
+  pagination: {}, expenseBatch: false, checkedExpenses: new Set(), ledgerBatch: false, checkedLedger: new Set(),
+  recordGroups: { '未报销': true, '待审批': false, '已归档': false }, expenseSort: {}, tableWidths: loadTableWidths()
 };
-let saveTimer = null;
+state.menuCollapsed = state.settings.menuCollapsed === true;
+const pendingSaves = new Map();
+const activeSaves = new Map();
+const failedSaves = new Set();
 let toastTimer = null;
 let previewState = null;
 let modalSummaryTab = '总览';
 let contextMenu = null;
-let pendingImportReview = null;
-let pendingImportClaimant = null;
 
 function createBrowserFallback() {
   const key = 'reimbur-browser-claims';
@@ -60,14 +73,28 @@ const UI_ICON_PATHS = {
   chevronRight: '<path d="m9 18 6-6-6-6"/>',
   eye: '<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/>',
   fileText: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/>',
+  image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>',
+  edit: '<path d="m14 6 4 4M4 16 16 4a2.8 2.8 0 0 1 4 4L8 20l-5 1Z"/>',
+  table: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14h18M9 9v11m6-11v11"/>',
+  filePlus: '<path d="M6 3h8l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2m7 0v5h5M9 14h6m-3-3v6"/>',
+  tools: '<path d="M13.5 6.5a5 5 0 0 0-6-5l3 3-1 3-3 1-3-3a5 5 0 0 0 5 6l8 8a2.1 2.1 0 0 0 3-3l-8-8Zm1 4 5.5-5.5M17 4l3-2 2 2-2 3M8 14l-5.5 5.5a1.4 1.4 0 0 0 2 2L10 16"/>',
   download: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 20h16"/>',
   folder: '<path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
   printer: '<path d="M7 8V3h10v5"/><rect x="3" y="8" width="18" height="9" rx="2"/><path d="M7 14h10v7H7z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+  selectAll: '<path d="M3 8V4h4m10 0h4v4m0 8v4h-4M7 20H3v-4M3 11v2m18-2v2M10 4h4m-4 16h4m-5-5 3-6 3 6m-5-2h4"/>',
+  grip: '<path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" stroke-width="3.5"/>',
   trash: '<path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="m6 7 1 14h10l1-14"/><path d="M10 11v6M14 11v6"/>',
   upload: '<path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 20h16"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
+  zoomOut: '<circle cx="10" cy="10" r="6"/><path d="m14.5 14.5 5 5M7.5 10h5"/>',
+  zoomIn: '<circle cx="10" cy="10" r="6"/><path d="m14.5 14.5 5 5M7.5 10h5M10 7.5v5"/>',
+  fit: '<path d="m4 4 6 6m-6 0h6V4m10 16-6-6m0 6v-6h6"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  hourglass: '<path d="M6 3h12M6 21h12M7 3v3c0 2 2 4 5 6-3 2-5 4-5 6v3M17 3v3c0 2-2 4-5 6 3 2 5 4 5 6v3"/>',
+  sealCheck: '<path d="m12 2 2.5 2.4 3.5-.1 1 3.3 2.9 2-1.2 3.3 1.2 3.3-2.9 2-1 3.3-3.5-.1L12 22l-2.5-2.4-3.5.1-1-3.3-2.9-2 1.2-3.3L2.1 8.8l2.9-2 1-3.3 3.5.1Z"/><path d="m8.5 12 2.3 2.3 4.7-4.7"/>',
+  shield: '<path d="M12 3 4.5 6v5.7c0 4.4 3 7.3 7.5 9.3 4.5-2 7.5-4.9 7.5-9.3V6Z"/><path d="m9 12 2 2 4-4"/>',
   stack: '<rect x="8" y="3" width="11" height="14" rx="2"/><path d="M5 7v12a2 2 0 0 0 2 2h9"/>',
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
@@ -95,11 +122,55 @@ function loadSettings() {
     const settings = { ...C.defaultSettings(), ...JSON.parse(localStorage.getItem('reimbur-windows-settings') || '{}') };
     if (settings.startup === 'last') settings.startup = 'records';
     if (!['home', 'records'].includes(settings.startup)) settings.startup = 'home';
+    delete settings.confirmOnClose;
     return settings;
   }
   catch (_) { return C.defaultSettings(); }
 }
 function saveSettings() { localStorage.setItem('reimbur-windows-settings', JSON.stringify(state.settings)); }
+function loadTableWidths() {
+  try { return JSON.parse(localStorage.getItem('reimbur-trip-column-widths') || '{}') || {}; }
+  catch { return {}; }
+}
+
+function persistTableWidths(key) {
+  const stored = loadTableWidths();
+  if (state.tableWidths[key]) stored[key] = state.tableWidths[key];
+  else delete stored[key];
+  localStorage.setItem('reimbur-trip-column-widths', JSON.stringify(stored));
+}
+function pdfDocumentOptions(data) {
+  return {
+    data,
+    isEvalSupported: false,
+    cMapUrl: new URL('vendor/cmaps/', location.href).href,
+    cMapPacked: true,
+    standardFontDataUrl: new URL('vendor/standard_fonts/', location.href).href
+  };
+}
+
+function extractPdfText(content) {
+  const rows = [];
+  for (const item of content.items || []) {
+    const value = String(item.str || '').trim();
+    if (!value) continue;
+    const transform = item.transform || [];
+    const x = Number(transform[4]) || 0;
+    const y = Number(transform[5]) || 0;
+    const fontSize = Math.abs(Number(transform[3]) || Number(item.height) || 10);
+    const tolerance = Math.max(1.5, fontSize * .55);
+    let row = rows.find(candidate => Math.abs(candidate.y - y) <= tolerance);
+    if (!row) { row = { y, items: [] }; rows.push(row); }
+    row.y = (row.y * row.items.length + y) / (row.items.length + 1);
+    row.items.push({ x, value });
+  }
+  return rows
+    .sort((left, right) => right.y - left.y)
+    .map(row => row.items.sort((left, right) => left.x - right.x).map(item => item.value).join('').trim())
+    .filter(Boolean)
+    .join('\n');
+}
+
 function setByPath(object, path, value) {
   const parts = path.split('.');
   let target = object;
@@ -143,23 +214,45 @@ function queueSave({ sidebar = false, main = false } = {}) {
   if (!claim) return;
   claim.updatedAt = new Date().toISOString();
   C.normalize(claim);
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(async () => {
+  clearTimeout(pendingSaves.get(claim.id)?.timer);
+  const save = async () => {
+    pendingSaves.delete(claim.id);
+    const previous = activeSaves.get(claim.id) || Promise.resolve();
+    const writing = previous.catch(() => {}).then(() => API.saveClaim(claim));
+    activeSaves.set(claim.id, writing);
     try {
-      claim.updatedAt = new Date().toISOString();
-      await API.saveClaim(claim);
-      const index = state.claims.findIndex(item => item.id === claim.id);
-      if (index >= 0) state.claims[index] = claim;
+      await writing;
+      failedSaves.delete(claim.id);
       if (sidebar) renderSidebar();
-      if (main) renderMain();
-    } catch (error) { showError(error); }
-  }, 260);
+      if (main && getClaim()?.id === claim.id && !state.busy) renderMain();
+    } catch (error) {
+      failedSaves.add(claim.id);
+      throw error;
+    } finally {
+      if (activeSaves.get(claim.id) === writing) activeSaves.delete(claim.id);
+      if (getClaim()?.id === claim.id) updateClaimHeader(claim);
+    }
+  };
+  const timer = setTimeout(() => save().catch(showError), 260);
+  pendingSaves.set(claim.id, { save, timer });
+  updateClaimHeader(claim);
+}
+
+async function flushClaimSave(id) {
+  const pending = pendingSaves.get(id);
+  if (pending) {
+    clearTimeout(pending.timer);
+    await pending.save();
+  } else {
+    await activeSaves.get(id);
+  }
+  if (failedSaves.has(id)) throw new Error('请先重试保存报销记录。');
 }
 
 async function saveNow() {
-  clearTimeout(saveTimer);
   const claim = getClaim();
   if (!claim) return;
+  await flushClaimSave(claim.id);
   claim.updatedAt = new Date().toISOString();
   const saved = await API.saveClaim(claim);
   Object.assign(claim, saved);
@@ -168,17 +261,15 @@ async function saveNow() {
 async function init() {
   document.getElementById('main-content').innerHTML = '<div class="loading-screen"><div><div class="spinner" style="margin:0 auto 12px"></div>正在载入本地数据…</div></div>';
   try {
-    [state.claims, state.dataPath, state.appVersion] = await Promise.all([API.listClaims(), API.dataPath(), API.appVersion()]);
+    [state.claims, state.dataPath, state.appVersion] = await Promise.all([
+      API.listClaims(), API.dataPath(), API.appVersion()
+    ]);
+    saveSettings();
     state.claims.forEach(C.normalize);
     document.getElementById('tagline').textContent = state.settings.caption;
     bindGlobalEvents();
-    if ((state.settings.startup === 'records' || state.settings.startup === 'last') && state.claims[0]) {
-      state.selectedId = state.claims[0].id;
-      state.view = 'claim';
-      state.kindFilter = state.claims[0].kind;
-      state.allRecords = true;
-    }
-    renderAll();
+    if (state.settings.startup === 'records' || state.settings.startup === 'last') showRecords();
+    else renderAll();
   } catch (error) {
     showError(error);
     document.getElementById('main-content').innerHTML = `<div class="empty-state"><div><div class="empty-icon">!</div><h1>数据加载失败</h1><p class="subtitle">${escapeHTML(error.message || error)}</p></div></div>`;
@@ -195,24 +286,26 @@ function bindGlobalEvents() {
     if (contextMenu && !contextMenu.contains(event.target) && !event.target.closest('.record-item')) closeContextMenu();
   });
   window.addEventListener('pointerup', finishCalendarSweep);
+  document.addEventListener('scroll', hideAttachmentHover, true);
   document.getElementById('modal-backdrop').addEventListener('click', closeModal);
   document.getElementById('record-search').addEventListener('input', event => { state.search = event.target.value; renderSidebar(); });
-  document.getElementById('status-filter').addEventListener('change', event => { state.status = event.target.value; renderSidebar(); });
   document.getElementById('record-year-filter').addEventListener('change', event => { state.recordYear = Number(event.target.value); renderSidebar(); });
   document.getElementById('record-month-filter').addEventListener('change', event => { state.recordMonth = Number(event.target.value); renderSidebar(); });
   API.onNew(kind => createClaim(kind));
   API.onHome(() => showHome());
   API.onSettings(() => showSettings());
   window.addEventListener('keydown', event => {
-    if (event.key === 'Escape') { closeContextMenu(); closeModal(); }
+    if (event.key === 'Escape' && !document.getElementById('close-confirmation').open) {
+      closeContextMenu(); closeModal();
+    }
   });
 }
 
 function renderAll() { renderSidebar(); renderMain(); }
 
 function filteredRecords() {
-  return C.filterClaims(state.claims, { kind: state.kindFilter, status: state.status, search: state.search }).filter(claim => {
-    const date = C.reimbursementDates(claim)[0] || C.dayKey(claim.createdAt);
+  return C.filterClaims(state.claims, { kind: state.kindFilter, status: '', search: state.search }).filter(claim => {
+    const date = C.claimPeriodDate(claim);
     return (!state.recordYear || Number(date.slice(0, 4)) === state.recordYear) &&
       (!state.recordMonth || Number(date.slice(5, 7)) === state.recordMonth);
   });
@@ -225,9 +318,11 @@ function renderSidebar() {
   document.getElementById('count-餐补').textContent = state.claims.filter(c => c.kind === '餐补').length;
   document.getElementById('count-补助').textContent = state.claims.filter(c => c.kind === '补助').length;
   document.getElementById('record-summary').textContent = `${records.length} 条记录`;
+  document.getElementById('record-new').disabled = state.dataPath?.ready === false;
+  document.getElementById('batch-toggle').disabled = state.dataPath?.ready === false;
   const heading = document.querySelector('.record-heading strong');
   if (heading) heading.textContent = state.allRecords || !state.kindFilter ? '全部记录' : `${C.displayKind(state.kindFilter)}报销`;
-  const activeNav = state.view === 'home' ? 'home' : state.view === 'claim' ? (state.allRecords ? 'records' : `kind:${state.kindFilter || ''}`) : '';
+  const activeNav = state.view === 'claim' ? (state.allRecords ? 'records' : `kind:${state.kindFilter || ''}`) : state.view;
   document.querySelectorAll('.nav-item[data-view], .nav-item[data-kind]').forEach(button => {
     const key = button.dataset.view || (button.dataset.kind ? `kind:${button.dataset.kind}` : '');
     button.classList.toggle('active', key === activeNav);
@@ -236,45 +331,69 @@ function renderSidebar() {
   document.getElementById('sidebar').classList.toggle('collapsed', state.menuCollapsed);
   const recordSection = document.getElementById('record-section');
   const showRecords = state.view === 'claim';
+  const recordPanelToggle = document.getElementById('records-panel-toggle');
+  document.querySelector('.workspace').classList.toggle('claim-view', showRecords);
   recordSection.classList.toggle('hidden', !showRecords);
-  document.getElementById('records-reopen').classList.toggle('hidden', !showRecords || !state.recordsCollapsed);
   recordSection.classList.toggle('collapsed', state.recordsCollapsed);
-  document.getElementById('records-toggle').classList.toggle('collapsed', state.recordsCollapsed);
-  document.getElementById('records-toggle').title = state.recordsCollapsed ? '展开报销记录' : '折叠报销记录';
+  recordSection.inert = !showRecords || state.recordsCollapsed;
+  recordPanelToggle.classList.toggle('hidden', !showRecords);
+  recordPanelToggle.setAttribute('aria-expanded', String(!state.recordsCollapsed));
+  recordPanelToggle.title = state.recordsCollapsed ? '展开报销记录列表' : '收起报销记录列表';
+  recordPanelToggle.setAttribute('aria-label', recordPanelToggle.title);
   const collapseButton = document.getElementById('collapse-button');
   collapseButton.querySelector('[data-icon-rendered], .ui-icon')?.remove();
   collapseButton.querySelector('span:first-child').innerHTML = uiIcon(state.menuCollapsed ? 'chevronRight' : 'chevronLeft');
   collapseButton.querySelector('.nav-text').textContent = state.menuCollapsed ? '展开菜单栏' : '收起';
+  collapseButton.title = collapseButton.querySelector('.nav-text').textContent;
+  document.querySelectorAll('.nav-item, #settings-button').forEach(button => {
+    const name = button.querySelector('.nav-text')?.textContent;
+    if (name) { button.title = name; button.setAttribute('aria-label', name); }
+  });
   document.getElementById('batch-bar').classList.toggle('hidden', !state.batch);
+  const visibleIds = new Set(records.filter(claim => state.recordGroups[claim.savedStatus]).map(claim => claim.id));
+  for (const id of state.checked) if (!visibleIds.has(id)) state.checked.delete(id);
+  updateRecordBatchActions(visibleIds.size);
   document.getElementById('tagline').textContent = state.settings.caption;
 
-  const periods = new Set();
-  for (const claim of state.claims) for (const date of C.reimbursementDates(claim)) periods.add(date.slice(0, 7));
-  for (const claim of state.claims) if (!C.reimbursementDates(claim).length) periods.add(C.dayKey(claim.createdAt).slice(0, 7));
-  const years = [...new Set([new Date().getFullYear(), ...[...periods].map(period => Number(period.slice(0, 4)))])].sort((a, b) => b - a);
+  const years = [...new Set([new Date().getFullYear(), ...state.claims.map(claim => Number(C.claimPeriodDate(claim).slice(0, 4)))])].sort((a, b) => b - a);
   document.getElementById('record-year-filter').innerHTML = `<option value="0">所有年份</option>${years.map(year => `<option value="${year}">${year} 年</option>`).join('')}`;
   document.getElementById('record-year-filter').value = String(state.recordYear);
-  document.getElementById('record-month-filter').value = String(state.recordMonth);
-  document.getElementById('status-filter').value = state.status;
-
+  document.getElementById('record-month-filter').innerHTML = monthOptions(state.recordMonth);
   const list = document.getElementById('record-list');
-  if (!records.length) {
-    list.innerHTML = `<div style="padding:18px 9px;color:rgba(255,255,255,.35);font-size:10.5px;text-align:center">${state.claims.length ? '没有匹配的报销记录' : '暂无报销记录'}</div>`;
-    return;
-  }
-  list.innerHTML = records.map(claim => `
-    <div class="record-item ${claim.id === state.selectedId && state.view === 'claim' ? 'active' : ''}" data-action="open-record" data-id="${attr(claim.id)}" data-status="${attr(claim.savedStatus)}" tabindex="0">
-      ${state.batch ? `<input class="record-check" type="checkbox" data-action="check-record" data-id="${attr(claim.id)}" ${state.checked.has(claim.id) ? 'checked' : ''}>` : ''}
-      <div class="record-title-line"><span class="record-kind-icon">${uiIcon(CLAIM_ICONS[claim.kind])}</span><span class="record-title">${escapeHTML(claim.title)}</span><span class="record-date">${escapeHTML(C.reimbursementDates(claim)[0] || C.dayKey(claim.createdAt))}</span></div>
-      <div class="record-amount">${C.formatMoney(C.claimTotal(claim))}</div>
-      <div class="record-footer"><span class="record-meta">${escapeHTML(C.recordDetail(claim))}</span><select class="record-status" data-record-status="${attr(claim.id)}" data-status="${attr(claim.savedStatus)}" aria-label="切换${attr(claim.title)}的报销状态">${C.STATUSES.map(status => `<option ${claim.savedStatus === status ? 'selected' : ''}>${status}</option>`).join('')}</select></div>
-    </div>
-  `).join('');
+  list.innerHTML = C.STATUSES.map(status => {
+    const group = records.filter(claim => claim.savedStatus === status);
+    const expanded = state.recordGroups[status] !== false;
+    return `<div class="record-group">
+      <button class="record-group-heading" data-action="toggle-record-group" data-status="${attr(status)}" data-ui-color="${attr(status)}" aria-expanded="${expanded}">
+        <span class="record-group-chevron ${expanded ? 'expanded' : ''}">${uiIcon('chevronRight')}</span><span class="record-group-icon">${uiIcon(STATUS_ICONS[status])}</span><strong>${status}</strong><span>${group.length} 条</span>
+      </button>
+      ${expanded ? `<div class="record-group-items">${group.length ? group.map(claim => `
+        <div class="record-item ${claim.id === state.selectedId && state.view === 'claim' ? 'active' : ''}" data-action="open-record" data-id="${attr(claim.id)}" data-status="${attr(claim.savedStatus)}" tabindex="0">
+          <div class="record-heading-line"><span class="record-kind-icon">${uiIcon(CLAIM_ICONS[claim.kind])}<span>${escapeHTML(C.displayKind(claim.kind))}</span></span><span class="record-date">${escapeHTML(C.claimPeriodDate(claim))}</span></div>
+          <div class="record-title">${escapeHTML(claim.title?.trim() || '未命名报销')}</div>
+          <div class="record-amount">${C.formatMoney(C.claimTotal(claim))}</div>
+          <div class="record-footer">${state.batch ? `<input class="record-check" type="checkbox" data-action="check-record" data-id="${attr(claim.id)}" aria-label="选择报销记录" ${state.checked.has(claim.id) ? 'checked' : ''}>` : ''}<span class="record-meta">${escapeHTML(C.recordListDetail(claim))}</span><button class="record-status-button" data-action="record-status-menu" data-id="${attr(claim.id)}" data-status="${attr(claim.savedStatus)}" title="切换报销状态" aria-label="报销状态：${attr(claim.savedStatus)}"><span></span></button></div>
+        </div>`).join('') : '<div class="record-group-empty">此分类暂无记录</div>'}</div>` : ''}
+    </div>`;
+  }).join('');
   list.querySelectorAll('.record-item').forEach(item => item.addEventListener('click', event => {
-    if (event.target.closest('.record-status, [data-action="check-record"]')) return;
+    if (event.target.closest('[data-action="check-record"], [data-action="record-status-menu"]')) return;
     event.stopPropagation();
-    selectRecord(item.dataset.id);
+    if (state.batch) {
+      if (state.checked.has(item.dataset.id)) state.checked.delete(item.dataset.id); else state.checked.add(item.dataset.id);
+      renderSidebar();
+    } else selectRecord(item.dataset.id);
   }));
+}
+
+function updateRecordBatchActions(visibleCount = filteredRecords().filter(claim => state.recordGroups[claim.savedStatus]).length) {
+  if (!state.batch) return;
+  const all = document.getElementById('select-all');
+  all.disabled = !visibleCount;
+  all.textContent = visibleCount > 0 && state.checked.size === visibleCount ? '取消全选' : '全选';
+  const remove = document.getElementById('delete-checked');
+  remove.textContent = `删除 ${state.checked.size} 条`;
+  remove.disabled = !state.checked.size;
 }
 
 function selectRecord(id) {
@@ -285,36 +404,42 @@ function selectRecord(id) {
   state.view = 'claim';
   state.kindFilter = state.allRecords ? null : claim.kind;
   state.selectedExpenseType = claim.kind === '出差' ? (state.selectedExpenseType || '出差补助') : claim.kind === '餐补' ? '餐补' : '补助';
-  const date = C.reimbursementDates(claim)[0] || C.dayKey(claim.createdAt);
+  const date = C.claimPeriodDate(claim);
   state.calendarMonth = new Date(`${date}T12:00:00`);
   renderAll();
 }
 
 function showHome() {
+  state.batch = false; state.checked.clear();
   state.view = 'home'; state.kindFilter = null; state.allRecords = false; renderAll();
 }
 function showKind(kind) {
+  state.batch = false; state.checked.clear();
   state.kindFilter = kind;
   state.allRecords = false;
   const current = getClaim();
   if (!current || current.kind !== kind) {
     const first = state.claims.find(claim => claim.kind === kind);
-    state.selectedId = first?.id || null;
+    if (first) return selectRecord(first.id);
+    state.selectedId = null;
   }
   state.view = 'claim';
   renderAll();
 }
 function showRecords() {
+  state.batch = false; state.checked.clear();
   state.allRecords = true;
   state.view = 'claim';
   const claim = getClaim() || state.claims.find(item => item.id === state.selectedId) || state.claims[0];
-  state.selectedId = claim?.id || null;
   state.kindFilter = null;
+  if (claim) return selectRecord(claim.id);
+  state.selectedId = null;
   renderAll();
 }
-function showSettings() { state.view = 'settings'; renderAll(); }
+function showSettings() { state.batch = false; state.checked.clear(); state.view = 'settings'; renderAll(); }
 
 async function createClaim(kind = state.kindFilter) {
+  if (state.dataPath?.ready === false || state.busy) return;
   if (!kind) { openKindPicker(); return; }
   try {
     closeModal();
@@ -322,12 +447,9 @@ async function createClaim(kind = state.kindFilter) {
     const claim = C.normalize(C.createClaim(kind, state.settings));
     const saved = await API.saveClaim(claim);
     state.claims.unshift(saved);
-    state.selectedId = saved.id;
-    state.kindFilter = kind;
     state.allRecords = false;
-    state.view = 'claim';
     state.selectedExpenseType = kind === '出差' ? '出差补助' : (kind === '餐补' ? '餐补' : '补助');
-    renderAll();
+    selectRecord(saved.id);
   } catch (error) { showError(error); }
 }
 
@@ -342,7 +464,12 @@ function openKindPicker() {
 }
 
 function renderMain() {
+  hideTooltip();
+  if (state.view !== 'claim' || !getClaim()) {
+    document.getElementById('main-content')?.classList.remove('claim-editor-page', 'trip-editor-page');
+  }
   if (state.view === 'settings') renderSettings();
+  else if (state.view === 'utilities') renderUtilities();
   else if (state.view === 'claim' && getClaim()) renderClaim();
   else if (state.view === 'claim' && state.kindFilter) renderEmptyKind();
   else if (state.view === 'claim' && state.allRecords) renderEmptyRecords();
@@ -350,37 +477,42 @@ function renderMain() {
 }
 
 function pageHeader({ eyebrow, title, subtitle = '', actions = '' }) {
-  return `<div class="page-header"><div class="page-heading"><div class="eyebrow">${escapeHTML(eyebrow)}</div><h1>${escapeHTML(title)}</h1>${subtitle ? `<p class="subtitle">${escapeHTML(subtitle)}</p>` : ''}</div><div class="header-actions">${actions}</div></div>`;
+  return `<div class="page-header"><div class="page-heading">${eyebrow ? `<div class="eyebrow">${escapeHTML(eyebrow)}</div>` : ''}<h1>${escapeHTML(title)}</h1>${subtitle ? `<p class="subtitle">${escapeHTML(subtitle)}</p>` : ''}</div><div class="header-actions">${actions}</div></div>`;
 }
 
 function renderEmptyKind() {
   const kind = state.kindFilter;
-  document.getElementById('main-content').innerHTML = `${pageHeader({ eyebrow: `${C.displayKind(kind)}报销`, title: `${C.displayKind(kind)}报销记录`, actions: `<button class="btn primary" data-action="new-claim">+ 新建${escapeHTML(C.displayKind(kind))}报销</button>` })}
+  document.getElementById('main-content').innerHTML = `${pageHeader({ eyebrow: `${C.displayKind(kind)}报销`, title: `${C.displayKind(kind)}报销记录`, actions: `<button class="btn primary" data-action="new-claim" ${state.dataPath?.ready === false ? 'disabled' : ''}>+ 新建${escapeHTML(C.displayKind(kind))}报销</button>` })}
     <div class="card empty-state"><div><div class="empty-icon">${uiIcon(CLAIM_ICONS[kind])}</div><h2>还没有${escapeHTML(C.displayKind(kind))}报销记录</h2><p class="subtitle">点击右上角按钮创建第一条记录。</p></div></div>`;
 }
 function renderEmptyRecords() {
-  document.getElementById('main-content').innerHTML = `${pageHeader({ eyebrow: '全部记录', title: '选择一条报销记录', subtitle: '或新建一条记录开始填写', actions: '<button class="btn primary" data-action="record-new">+ 新建报销</button>' })}<div class="card empty-state"><div><div class="empty-icon">${uiIcon('fileText')}</div><h2>暂无报销记录</h2><p class="subtitle">点击右上角“新建报销”开始记录。</p></div></div>`;
+  document.getElementById('main-content').innerHTML = `${pageHeader({ eyebrow: '全部记录', title: '全部记录', actions: `<button class="btn primary" data-action="record-new" ${state.dataPath?.ready === false ? 'disabled' : ''}>+ 新建报销</button>` })}<div class="card empty-state"><div><div class="empty-icon">${uiIcon('fileText')}</div><h2>选择一条报销记录，或新建开始记录</h2></div></div>`;
 }
 
 function renderHome() {
+  hideTooltip();
   const result = C.stats(homeFilteredClaims(), '');
   const records = result.records;
   const months = monthSeries(records);
-  const statusCounts = C.STATUSES.map(status => records.filter(claim => claim.savedStatus === status).length);
-  const statusTotal = Math.max(1, statusCounts.reduce((a, b) => a + b, 0));
+  const groups = C.STATUSES.map(status => ({ status, records: records.filter(claim => claim.savedStatus === status) }));
+  const statusCounts = groups.map(group => group.records.length);
   let current = 0;
-  const segments = statusCounts.map((count, index) => {
-    const start = current / statusTotal * 360; current += count;
-    return `${STATUS_COLORS[C.STATUSES[index]]} ${start}deg ${current / statusTotal * 360}deg`;
-  });
-  if (!segments.length) segments.push('#e5edf6 0deg 360deg');
-  const recent = [...records].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 5);
-  const totalInvoice = records.reduce((sum, claim) => sum + C.invoiceTotal(claim), 0);
+  const segments = groups.map(({ status, records: items }, index) => {
+    if (!items.length) return '';
+    const ratio = items.length / records.length;
+    const offset = current;
+    current += ratio;
+    // Overlap neighboring arcs slightly to cover antialiased seams.
+    const overlap = Math.min(.002, ratio / 4, (1 - ratio) / 2);
+    const dash = ratio === 1 ? '' : `pathLength="1" stroke-dasharray="${ratio + overlap} ${1 - ratio - overlap}" stroke-dashoffset="${overlap / 2 - offset}"`;
+    const label = `${status}，${items.length} 条记录`;
+    return `<circle class="pie-segment" data-status-index="${index}" tabindex="0" aria-label="${label}" cx="100" cy="100" r="78" stroke="${STATUS_COLORS[status]}" ${dash}/>`;
+  }).join('');
   document.getElementById('main-content').innerHTML = `
-    ${pageHeader({
-      eyebrow: 'OVERVIEW', title: '报销概览', subtitle: '报销金额、发票与分类统计一目了然。',
-      actions: `<label class="field" style="width:140px"><span class="field-label">年份</span><select id="home-year">${homeYearOptions()}</select></label><label class="field" style="width:120px"><span class="field-label">月份</span><select id="home-month">${homeMonthOptions()}</select></label>`
-    })}
+    <div class="dashboard-heading">${pageHeader({
+      title: '报销概览', subtitle: '报销金额、发票与分类统计一目了然。',
+      actions: `<select id="home-year" aria-label="年份">${homeYearOptions()}</select><select id="home-month" aria-label="月份">${monthOptions(state.homeMonth)}</select>`
+    })}</div>
     <section class="stats-grid">
       ${statCard('报销天数', result.days, '天', '按每条记录最大出差天数计算', 'calendar')}
       ${statCard('报销总额', C.formatMoney(result.total), '', `${records.length} 条有效记录`, 'banknote')}
@@ -389,124 +521,234 @@ function renderHome() {
     </section>
     <section class="dashboard-grid">
       <div class="card"><div class="card-header"><div><h2>月度报销金额</h2><p>${state.homeYear ? `${state.homeYear} 年 · 按月汇总` : '以最近一笔记录所在月为末月，展示近 12 个月'}</p></div></div><div class="card-body"><div class="chart-frame"><div class="bar-chart">${renderBars(months)}</div></div></div></div>
-      <div class="card"><div class="card-header"><div><h2>报销状态分布</h2><p>按记录数统计</p></div></div><div class="card-body">${records.length ? `<div class="pie-layout"><div class="pie-chart" style="background:conic-gradient(${segments.join(',')})"></div><div class="pie-legend">${C.STATUSES.map((status, index) => `<div class="legend-row"><span class="legend-dot" style="background:${STATUS_COLORS[status]}"></span><span>${status}</span><strong>${statusCounts[index]}</strong></div>`).join('')}</div></div>` : '<div class="empty-state" style="min-height:245px"><div>有报销记录后展示状态分布</div></div>'}</div></div>
+      <div class="card"><div class="card-header"><div><h2>报销状态分布</h2><p>按记录数统计</p></div></div><div class="card-body">${records.length ? `<div class="pie-layout"><div class="pie-chart"><svg viewBox="0 0 200 200">${segments}</svg><span><strong>${records.length}</strong><small>条报销记录</small></span></div><div class="pie-legend">${C.STATUSES.map((status, index) => `<div class="legend-row"><span class="legend-dot" style="background:${STATUS_COLORS[status]}"></span><span>${status}</span><strong>${statusCounts[index]}</strong></div>`).join('')}</div></div>` : '<div class="empty-state" style="min-height:245px"><div>有报销记录后展示状态分布</div></div>'}</div></div>
     </section>
-    <section class="lower-grid">
-      <div class="card"><div class="card-header"><div><h2>最近报销</h2><p>最近创建的记录</p></div><button class="btn soft" data-action="show-all-trip">查看记录</button></div><div class="card-body"><div class="mini-list">${recent.length ? recent.map(claim => `<div class="mini-row"><span class="status-pill" data-status="${attr(claim.savedStatus)}">${escapeHTML(claim.savedStatus)}</span><span class="name">${escapeHTML(claim.title)}</span><span class="amount">${C.formatMoney(C.claimTotal(claim))}</span></div>`).join('') : '<div class="empty-state" style="min-height:150px"><div>暂无报销记录</div></div>'}</div></div></div>
-      <div class="card"><div class="card-header"><div><h2>分类统计</h2><p>出差、餐补按首个报销日；其他及未选日期的记录按创建日</p></div></div><div class="card-body"><div class="mini-list">${C.KINDS.map(kind => { const subset = records.filter(c => c.kind === kind); const amount = subset.reduce((sum, claim) => sum + C.claimTotal(claim), 0); return `<div class="mini-row"><span class="mini-row-icon">${uiIcon(CLAIM_ICONS[kind])}</span><span class="name">${escapeHTML(C.displayKind(kind))}报销</span><span>${subset.length} 条记录</span><span class="amount">${C.formatMoney(amount)}</span></div>`; }).join('')}</div><div class="settings-help" style="margin-top:12px">发票合计 ${C.formatMoney(totalInvoice)}，报销差额 ${C.formatMoney(result.total - totalInvoice)}。</div></div></div>
-    </section>`;
+    <section class="card dashboard-category-card"><div class="card-header"><div><h2>分类统计</h2><p>出差、计日按首个报销日；抵扣及未选日期的记录按创建日</p></div></div><div class="card-body"><div class="category-list">${C.KINDS.map(kind => { const subset = records.filter(c => c.kind === kind); const amount = subset.reduce((sum, claim) => sum + C.claimTotal(claim), 0); return `<div class="category-row"><span class="category-label">${uiIcon(CLAIM_ICONS[kind])}<strong>${escapeHTML(C.displayKind(kind))}报销</strong></span><span class="category-count">${subset.length} 条记录</span><span class="category-amount">${C.formatMoney(amount)}</span></div>`; }).join('')}</div></div></section>`;
   document.getElementById('home-year').addEventListener('change', event => { state.homeYear = Number(event.target.value); renderHome(); });
   document.getElementById('home-month').addEventListener('change', event => { state.homeMonth = Number(event.target.value); renderHome(); });
-  document.querySelectorAll('.bar-column[data-month]').forEach(column => {
-    column.addEventListener('mouseenter', event => showBarTooltip(event, column.dataset.month));
-    column.addEventListener('mousemove', event => moveTooltip(event));
-    column.addEventListener('mouseleave', hideTooltip);
+  document.querySelectorAll('.bar-column[data-month]').forEach((mark, index) => {
+    const { key, items } = months[index];
+    const show = event => showChartTooltip(event, mark, key, items);
+    mark.addEventListener('pointerenter', show);
+    mark.addEventListener('focus', show);
+    mark.addEventListener('pointermove', event => moveTooltip(event, mark));
+    mark.addEventListener('pointerleave', hideTooltip);
+    mark.addEventListener('blur', hideTooltip);
+  });
+  const pie = document.querySelector('.pie-chart');
+  if (!pie) return;
+  const slices = [...pie.querySelectorAll('.pie-segment')].map(mark => {
+    const index = Number(mark.dataset.statusIndex);
+    const { status, records: items } = groups[index];
+    mark.addEventListener('focus', event => showChartTooltip(event, mark, status, items));
+    mark.addEventListener('blur', () => { if (mark.classList.contains('chart-active')) hideTooltip(); });
+    return { mark, status, items, end: statusCounts.slice(0, index + 1).reduce((sum, count) => sum + count, 0) };
+  });
+  const trackPointer = event => {
+    const rect = pie.getBoundingClientRect();
+    const x = (event.clientX - rect.left) * 200 / rect.width - 100;
+    const y = (event.clientY - rect.top) * 200 / rect.height - 100;
+    const radius = Math.hypot(x, y);
+    if (radius < 59 || radius > 97) return hideTooltip();
+    const turn = (Math.atan2(x, -y) / (2 * Math.PI) + 1) % 1;
+    const slice = slices.find(item => item.end > turn * records.length);
+    if (!slice) return;
+    if (slice.mark.classList.contains('chart-active')) moveTooltip(event, slice.mark);
+    else showChartTooltip(event, slice.mark, slice.status, slice.items);
+  };
+  pie.addEventListener('pointerenter', trackPointer);
+  pie.addEventListener('pointermove', trackPointer);
+  pie.addEventListener('pointerleave', hideTooltip);
+  pie.addEventListener('mousedown', event => {
+    if (event.button === 0) event.preventDefault();
   });
 }
 function statCard(label, value, unit, hint, icon) { return `<div class="stat-card"><span class="stat-icon">${uiIcon(icon)}</span><div class="label">${escapeHTML(label)}</div><div class="value">${escapeHTML(value)}<span style="font-size:12px;font-weight:500;margin-left:3px">${escapeHTML(unit)}</span></div><div class="hint">${escapeHTML(hint)}</div></div>`; }
 function monthSeries(records) {
-  const latest = records.map(claim => C.reimbursementDates(claim)[0] || C.dayKey(claim.createdAt)).sort().at(-1);
+  const latest = records.map(C.claimPeriodDate).sort().at(-1);
   const now = state.homeYear ? new Date(state.homeYear, 11, 1) : latest ? new Date(`${latest}T12:00:00`) : new Date(); const points = [];
   for (let offset = 11; offset >= 0; offset--) {
     const date = new Date(now.getFullYear(), now.getMonth() - offset, 1); const key = `${date.getFullYear()}-${C.pad(date.getMonth() + 1)}`;
-    const items = records.filter(claim => C.reimbursementDates(claim).some(value => value.startsWith(key)) || (!C.reimbursementDates(claim).length && C.dayKey(claim.createdAt).startsWith(key)));
+    const items = records.filter(claim => C.claimPeriodDate(claim).startsWith(key));
     points.push({ key, date, items, amount: items.reduce((sum, claim) => sum + C.claimTotal(claim), 0) });
   }
   return points;
 }
 function renderBars(points) {
   const max = Math.max(1, ...points.map(point => point.amount));
-  return points.map(point => `<div class="bar-column" data-month="${point.key}"><span>${Math.round(point.amount / 100).toLocaleString('zh-CN')}</span><div class="bar-fill" style="height:${Math.max(2, point.amount / max * 78)}%"></div><span>${point.date.getMonth() + 1}月</span></div>`).join('');
+  return points.map(point => `<div class="bar-column" data-month="${point.key}" tabindex="0" aria-label="${point.key}，${C.formatMoney(point.amount)}"><div class="bar-fill" style="height:${Math.max(2, point.amount / max * 82)}%"></div><span>${point.date.getMonth() + 1}月</span></div>`).join('');
 }
 function homeFilteredClaims() {
   return state.claims.filter(claim => {
-    const date = C.reimbursementDates(claim)[0] || C.dayKey(claim.createdAt);
+    const date = C.claimPeriodDate(claim);
     return (!state.homeYear || Number(date.slice(0, 4)) === state.homeYear) &&
       (!state.homeMonth || Number(date.slice(5, 7)) === state.homeMonth);
   });
 }
 function homeYearOptions() {
-  const periods = new Set();
-  for (const claim of state.claims) for (const date of C.reimbursementDates(claim)) periods.add(date.slice(0, 7));
-  for (const claim of state.claims) if (!C.reimbursementDates(claim).length) periods.add(C.dayKey(claim.createdAt).slice(0, 7));
-  const years = new Set([new Date().getFullYear(), ...[...periods].map(period => Number(period.slice(0, 4)))]);
+  const years = new Set([new Date().getFullYear(), ...state.claims.map(claim => Number(C.claimPeriodDate(claim).slice(0, 4)))]);
   return `<option value="0">所有年份</option>${[...years].sort((a, b) => b - a).map(year => `<option value="${year}" ${state.homeYear === year ? 'selected' : ''}>${year} 年</option>`).join('')}`;
 }
-function homeMonthOptions() {
-  return `<option value="0">所有月份</option>${Array.from({ length: 12 }, (_, index) => index + 1).map(month => `<option value="${month}" ${state.homeMonth === month ? 'selected' : ''}>${month} 月</option>`).join('')}`;
+function monthOptions(selected) {
+  return `<option value="0">所有月份</option>${Array.from({ length: 12 }, (_, index) => index + 1).map(month => `<option value="${month}" ${selected === month ? 'selected' : ''}>${month} 月</option>`).join('')}`;
 }
-function showBarTooltip(event, month) {
+function showChartTooltip(event, mark, title, records) {
   hideTooltip();
-  const point = monthSeries(C.stats(homeFilteredClaims(), '').records).find(item => item.key === month);
-  if (!point) return;
+  mark.classList.add('chart-active');
+  mark.closest('.bar-chart, .pie-chart').classList.add('chart-has-active');
+  const { total, days, invoiceCount, invoiceTotal } = C.stats(records);
+  const dayText = records.some(claim => claim.kind !== '补助') ? ` · ${days} 天` : '';
   const tooltip = document.createElement('div'); tooltip.id = 'chart-tooltip'; tooltip.className = 'chart-tooltip';
-  tooltip.innerHTML = `<strong>${month}</strong><br>报销总额 ${C.formatMoney(point.amount)}<br>${point.items.length} 条记录 · ${point.items.reduce((sum, claim) => sum + C.invoiceCount(claim), 0)} 份发票<br>发票总额 ${C.formatMoney(point.items.reduce((sum, claim) => sum + C.invoiceTotal(claim), 0))}`;
-  document.body.appendChild(tooltip); moveTooltip(event);
+  tooltip.setAttribute('role', 'tooltip');
+  tooltip.innerHTML = `<strong>${escapeHTML(title)}</strong><br>报销总额 ${C.formatMoney(total)}<br>${records.length} 条记录${dayText} · ${invoiceCount} 份发票<br>发票总额 ${C.formatMoney(invoiceTotal)}`;
+  document.body.appendChild(tooltip);
+  moveTooltip(event, mark);
 }
-function moveTooltip(event) {
+function moveTooltip(event, mark) {
   const tooltip = document.getElementById('chart-tooltip'); if (!tooltip) return;
-  const left = Math.min(innerWidth - tooltip.offsetWidth - 12, event.clientX + 14); const top = Math.min(innerHeight - tooltip.offsetHeight - 12, event.clientY + 14);
+  const rect = (mark.closest('.pie-chart') || mark.querySelector('.bar-fill') || mark).getBoundingClientRect();
+  const x = event.clientX ?? rect.right, y = event.clientY ?? rect.top;
+  const width = tooltip.offsetWidth, height = tooltip.offsetHeight;
+  const right = Math.max(x + 14, rect.right + 8);
+  const left = right + width <= innerWidth - 12 ? right : Math.min(x - 14, rect.left - 8) - width;
+  const top = Math.min(innerHeight - height - 12, y + 14);
   tooltip.style.left = `${Math.max(12, left)}px`; tooltip.style.top = `${Math.max(12, top)}px`;
 }
-function hideTooltip() { document.getElementById('chart-tooltip')?.remove(); }
+function hideTooltip() {
+  if (typeof document === 'undefined') return;
+  document.getElementById('chart-tooltip')?.remove();
+  document.querySelector('.chart-active')?.classList.remove('chart-active');
+  document.querySelector('.chart-has-active')?.classList.remove('chart-has-active');
+}
 
 function renderClaim() {
   const claim = getClaim();
   if (!claim) { renderHome(); return; }
   C.normalize(claim);
   const main = document.getElementById('main-content');
+  const trip = claim.kind === '出差';
+  const tableScrolls = new Map([...main.querySelectorAll('.claim-editor-page .table-shell')].map(shell => [
+    shell.querySelector('table')?.dataset.tableKey, { left: shell.scrollLeft, top: shell.scrollTop }
+  ]));
+  {
+    const expenseIds = new Set(claim.expenses.map(expense => expense.id));
+    const ledgerIds = new Set(claim.invoiceLedgerEntries.map(row => row.id));
+    for (const id of state.checkedExpenses) if (!expenseIds.has(id)) state.checkedExpenses.delete(id);
+    for (const id of state.checkedLedger) if (!ledgerIds.has(id)) state.checkedLedger.delete(id);
+  }
+  main.classList.add('claim-editor-page');
+  main.classList.toggle('trip-editor-page', trip);
   main.innerHTML = `
-    ${pageHeader({
-      eyebrow: `${C.displayKind(claim.kind)}报销`,
+    <div class="claim-editor-header">${pageHeader({
+      eyebrow: trip ? '出差报销 / 费用工作台' : `${C.displayKind(claim.kind)}报销 / 报销清单`,
       title: '', subtitle: '',
       actions: `
-        <span class="save-state">${uiIcon('check')}已自动保存</span>
-        <button class="btn icon-only" data-action="toggle-records" title="${state.recordsCollapsed ? '展开报销记录' : '折叠报销记录'}" aria-label="${state.recordsCollapsed ? '展开报销记录' : '折叠报销记录'}">${uiIcon('panelLeft')}</button>
-        <button class="btn import-invoices" data-action="import-ledger" ${state.busy ? 'disabled' : ''}>${iconLabel('download', state.busy ? '正在识别…' : '导入发票')}</button>
+        <span class="save-state" data-claim-save-state>${uiIcon('check')}已自动保存</span>
+        <button class="btn import-invoices" data-action="import-ledger" ${state.busy ? 'disabled' : ''}>${iconLabel('download', '导入发票')}</button>
         <button class="btn export-invoices" data-action="export-invoices">${iconLabel('folder', '导出发票')}</button>
         <button class="btn soft" data-action="export-print">${iconLabel('printer', '打印发票')}</button>`
-    }).replace('<h1></h1>', `<input class="title-input" data-field="title" value="${attr(claim.title)}" aria-label="报销名称">`) }
+    }).replace('<h1></h1>', `<input class="title-input" data-field="title" value="${attr(claim.title)}" aria-label="报销名称" placeholder="报销名称">`) }</div>
     <div class="editor-layout">
       ${renderClaimMetrics(claim)}
-      <div class="info-calendar-row">${renderBasicCard(claim)}${claim.kind === '补助' ? '' : renderCalendarCard(claim)}</div>
-      ${claim.kind === '出差' ? renderPersonDetailCard(claim) : ''}
-      ${claim.kind === '出差' ? renderLedgerCard(claim) : renderLedgerCard(claim)}
+      ${claim.kind === '补助' ? renderBasicCard(claim) : `<div class="info-calendar-row">${renderBasicCard(claim)}${renderCalendarCard(claim)}</div>`}
       ${renderCoverCard(claim)}
+      ${renderLedgerCard(claim)}
+      ${claim.kind === '出差' ? renderPersonDetailCard(claim) : ''}
       ${claim.kind === '出差' ? renderTripEditor(claim) : ''}
+      <div class="editor-save-note">${uiIcon('shield')}<span>修改自动保存至本机 · 发票金额自动识别，可手动修改 · 发票数量按文件计</span></div>
     </div>`;
   bindClaimViewEvents();
+  {
+    for (const table of main.querySelectorAll('table[data-table-key]')) {
+      const previous = tableScrolls.get(table.dataset.tableKey);
+      if (previous) table.closest('.table-shell').scrollTo(previous);
+    }
+  }
+  updateClaimHeader(claim);
+  updateBatchActions();
+}
+
+function updateClaimHeader(claim) {
+  if (typeof document === 'undefined' || getClaim()?.id !== claim.id) return;
+  const header = document.querySelector('.claim-editor-header');
+  if (!header) return;
+  const pending = pendingSaves.has(claim.id) || activeSaves.has(claim.id);
+  const failed = failedSaves.has(claim.id);
+  const status = header.querySelector('[data-claim-save-state]');
+  document.querySelector('.claim-editor-page .editor-layout').inert = state.busy;
+  header.querySelector('.title-input').readOnly = state.busy;
+  status.innerHTML = pending ? '正在保存…' : failed
+    ? '<button class="danger-text" data-action="retry-claim-save">重试保存</button>'
+    : `${uiIcon('check')}已自动保存`;
+  header.querySelector('[data-action="import-ledger"]').disabled = state.busy || pending || failed;
+  const cannotExport = state.busy || pending || failed || !C.invoiceCount(claim);
+  header.querySelector('[data-action="export-invoices"]').disabled = cannotExport;
+  header.querySelector('[data-action="export-print"]').disabled = cannotExport;
+}
+
+function updateBatchActions() {
+  for (const [scope, ids] of [['expenses', state.checkedExpenses], ['ledger', state.checkedLedger]]) {
+    const assign = document.querySelector(`[data-action="assign-checked-${scope}"]`);
+    const remove = document.querySelector(`[data-action="delete-checked-${scope}"]`);
+    const suffix = ids.size ? ` ${ids.size}` : '';
+    if (assign) {
+      assign.textContent = `变更报销人${suffix}`;
+      assign.disabled = !ids.size;
+    }
+    if (remove) {
+      remove.innerHTML = iconLabel('trash', `批量删除${suffix}`);
+      remove.disabled = !ids.size;
+    }
+    const checks = [...document.querySelectorAll(`[data-action="check-${scope === 'expenses' ? 'expense' : 'ledger'}"]`)];
+    const header = document.querySelector(`[data-action="select-all-${scope}"]`);
+    if (header) {
+      const count = checks.filter(check => check.checked).length;
+      header.checked = count > 0 && count === checks.length;
+      header.indeterminate = count > 0 && count < checks.length;
+    }
+  }
 }
 
 function renderClaimMetrics(claim) {
   const days = claim.kind === '补助' ? null : C.reimbursementDayCount(claim);
-  return `<section class="claim-metrics">
-    ${days == null ? '' : metricCard('报销天数', `${days} 天`, 'calendar')}
-    ${metricCard('报销总额', C.formatMoney(C.claimTotal(claim)), 'banknote')}
-    ${metricCard('发票总额', C.formatMoney(C.invoiceTotal(claim)), 'fileText')}
-    ${metricCard('发票数量', `${C.invoiceCount(claim)} 份`, 'stack')}
+  const count = days == null ? 3 : 4;
+  const missing = claim.kind === '出差' ? 0 : C.difference(claim);
+  return `<section class="claim-metrics" style="--metric-count:${count}">
+    ${days == null ? '' : metricCard('报销天数', `${days} 天`, 'calendar', 'days')}
+    ${metricCard('报销总额', C.formatMoney(C.claimTotal(claim)), 'banknote', 'total')}
+    ${metricCard('发票总额', C.formatMoney(C.invoiceTotal(claim)), 'fileText', 'invoice-total', missing > 0 ? `缺少 ${C.formatMoney(missing)}` : '')}
+    ${metricCard('发票数量', `${C.invoiceCount(claim)} 份`, 'stack', 'invoice-count')}
   </section>`;
 }
-function metricCard(label, value, icon) {
-  return `<div class="metric-card"><div><span class="metric-label">${escapeHTML(label)}</span><strong>${escapeHTML(value)}</strong></div>${uiIcon(icon)}</div>`;
+function metricCard(label, value, icon, tone, shortfall = '') {
+  return `<div class="metric-card metric-card-${tone}"><div><span class="metric-label">${escapeHTML(label)}</span><strong>${escapeHTML(value)}</strong></div>${shortfall ? `<span class="metric-shortfall">${escapeHTML(shortfall)}</span>` : uiIcon(icon)}</div>`;
+}
+
+function renderMealRates(claim) {
+  if (!claim.expenses.length) return '<div class="field span-12"><button class="btn" data-action="add-meal-rate">设置每日单价</button></div>';
+  return claim.expenses.map((expense, index) => {
+    const label = claim.expenses.length > 1 ? `每日单价 ${index + 1}` : '每日单价（元）';
+    return `<div class="field span-12 meal-rate"><label for="rate-${attr(expense.id)}">${label}</label>
+      <input id="rate-${attr(expense.id)}" data-expense-money="${attr(expense.id)}" data-property="unitPrice" inputmode="decimal" value="${C.inputMoney(expense.unitPrice)}">
+      <span>${C.expenseDays(expense, claim)} 天 × ${C.formatMoney(expense.unitPrice)} = ${C.formatMoney(C.expenseTotal(expense, claim))}</span></div>`;
+  }).join('');
 }
 
 function renderBasicCard(claim) {
-  const purpose = claim.kind === '出差' ? claim.tripPurpose : claim.reimbursementPurpose;
-  const noteSpan = claim.kind === '出差' ? 'span-6' : 'span-12';
-  return `<section class="card">
-    <div class="card-header"><div><h2>基本信息</h2><p>修改后自动保存；出差人输入后按回车或离开输入框确认</p></div>
-      <span class="status-pill" data-status="${attr(claim.savedStatus)}">${escapeHTML(claim.savedStatus)}</span>
-    </div>
+  const purpose = C.ledgerPurpose(claim);
+  return `<section class="card claim-basic-card claim-basic-card-${claim.kind === '出差' ? 'trip' : claim.kind === '餐补' ? 'meal' : 'allowance'}">
+    <div class="card-header"><div><h2>基本信息</h2><p>${claim.kind === '补助' ? '报销人与用途' : '日期、报销人与费用自动关联'}</p></div></div>
     <div class="card-body">
       <div class="field-grid">
-        <div class="field span-3"><label>报销状态</label><select data-field="savedStatus">${C.STATUSES.map(status => `<option ${claim.savedStatus === status ? 'selected' : ''}>${status}</option>`).join('')}</select></div>
-        <div class="field span-3"><label>部门</label><input data-field="department" value="${attr(claim.department)}" placeholder="填写部门"></div>
-        <div class="field span-6"><label>${claim.kind === '出差' ? '出差人' : '报销人'}</label>${travelerTagInput(claim)}</div>
-        <div class="field span-6"><label>${claim.kind === '出差' ? '出差事由' : '用途'}</label><input data-field="${claim.kind === '出差' ? 'tripPurpose' : 'reimbursementPurpose'}" value="${attr(purpose)}" placeholder="${claim.kind === '出差' ? '填写出差事由' : '填写报销用途'}"></div>
-        ${claim.kind === '补助' ? `<div class="field span-3"><label>报销总额（元）</label><input data-money-field="allowanceAmount" inputmode="decimal" value="${C.inputMoney(claim.allowanceAmount || 0)}"></div>` : ''}
-        ${claim.kind === '餐补' ? `<div class="field span-3"><label>餐补单价（元/天）</label><input data-expense-money="${attr(claim.expenses[0]?.id)}" data-property="unitPrice" inputmode="decimal" value="${C.inputMoney(claim.expenses[0]?.unitPrice || 0)}"></div>` : ''}
-        ${claim.kind === '补助' ? `<div class="field span-8" style="align-content:end"><div class="settings-help">补贴报销没有日期和每日单价，报销总额在上方单独填写；发票清单只统计发票。</div></div>` : ''}
-        <div class="field ${noteSpan}"><label>备注</label><textarea data-field="note" placeholder="填写备注信息">${escapeHTML(claim.note)}</textarea></div>
+        <div class="field span-12"><label>报销人 · ${claim.travelerNames?.length || claim.travelers || 0} 人</label>${travelerTagInput(claim)}${claim.kind === '出差' ? '<small class="field-hint">首位报销人将作为主报销人</small>' : ''}</div>
+        <div class="field ${claim.kind === '出差' ? 'span-4' : 'span-12'}"><label>部门</label><input data-field="department" value="${attr(claim.department)}" placeholder="填写部门"></div>
+        ${claim.kind === '出差' ? `<div class="field span-8"><label>出差事由</label><input data-field="tripPurpose" value="${attr(purpose)}" placeholder="填写出差事由"></div>` : ''}
+        ${claim.kind === '补助' ? `<div class="field span-3"><label>报销总额（元）</label><input data-money-field="allowanceAmount" inputmode="decimal" value="${C.inputMoney(C.claimTotal(claim))}"></div>` : ''}
+        ${claim.kind === '餐补' ? renderMealRates(claim) : ''}
+        ${claim.kind === '补助' ? `<div class="field span-9" style="align-content:end"><div class="settings-help">单独填写，与清单金额独立</div></div>` : ''}
+        ${claim.kind !== '出差' ? `<div class="field span-12"><label>用途</label><input data-field="reimbursementPurpose" value="${attr(purpose)}" placeholder="${claim.kind === '餐补' ? '填写计日用途' : '填写用途，应用至清单每一行'}"></div>` : ''}
+        <div class="field span-12 ${claim.kind === '出差' ? 'trip-note-field' : ''}"><label>${claim.kind === '出差' ? '备注' : '备注 / 报销事由'}</label><textarea data-field="note" placeholder="填写备注信息">${escapeHTML(claim.note)}</textarea></div>
+        ${claim.kind !== '补助' ? `<div class="field span-12 claim-date-summary"><strong>${iconLabel('calendar', `共 ${claim.dates.length} 个报销日`)}</strong><small>${claim.dates.length ? `${claim.dates[0]}${claim.dates.length > 1 ? ` 至 ${claim.dates.at(-1)}` : ''} · ${claim.dates.length} 天` : '尚未选择日期'}</small></div>` : ''}
       </div>
     </div>
   </section>`;
@@ -518,8 +760,8 @@ function renderCalendarCard(claim) {
 
 function travelerTagInput(claim) {
   return `<div class="tag-input-shell" id="traveler-input-shell">
-    ${(claim.travelerNames || []).map(name => `<span class="tag">${escapeHTML(name)}<button type="button" data-action="remove-traveler" data-name="${attr(name)}" title="移除${attr(name)}">${uiIcon('close')}</button></span>`).join('')}
-    <input id="traveler-input" placeholder="${claim.travelerNames?.length ? '' : '输入姓名后回车'}" autocomplete="off">
+    ${(claim.travelerNames || []).map(name => `<span class="tag"><span data-edit-traveler="${attr(name)}" title="双击修改姓名">${escapeHTML(name)}</span><button type="button" data-action="remove-traveler" data-name="${attr(name)}" title="移除${attr(name)}">${uiIcon('close')}</button></span>`).join('')}
+    <input id="traveler-input" placeholder="输入姓名，回车确认" aria-label="新增报销人" autocomplete="off">
   </div>`;
 }
 
@@ -535,12 +777,12 @@ function renderCalendar(claim) {
   }
   const summary = claim.dates.length ? `${claim.dates.length} 天 · ${claim.dates[0]}${claim.dates.length > 1 ? ` 至 ${claim.dates[claim.dates.length - 1]}` : ''}` : '尚未选择日期';
   return `<div class="calendar-card">
-    <div class="calendar-head"><button type="button" class="btn icon-only" data-action="calendar-prev">${uiIcon('chevronLeft')}</button><strong>${first.getFullYear()} 年 ${first.getMonth() + 1} 月</strong><button type="button" class="btn icon-only" data-action="calendar-today">今天</button><button type="button" class="btn icon-only" data-action="calendar-next">${uiIcon('chevronRight')}</button></div>
+    <div class="calendar-head"><button type="button" class="btn icon-only" data-action="calendar-prev" aria-label="上个月">${uiIcon('chevronLeft')}</button><strong>${first.getFullYear()} 年 ${first.getMonth() + 1} 月</strong><button type="button" class="btn icon-only" data-action="calendar-today">今天</button><button type="button" class="btn icon-only" data-action="calendar-next" aria-label="下个月">${uiIcon('chevronRight')}</button></div>
     <div class="calendar-grid" id="calendar-grid">
       ${['一','二','三','四','五','六','日'].map(day => `<div class="calendar-weekday">${day}</div>`).join('')}
-      ${days.map(day => `<button type="button" class="calendar-day ${day.current ? '' : 'other'} ${day.selected ? 'selected' : ''}" data-calendar-day="${day.key}">${day.date.getDate()}</button>`).join('')}
+      ${days.map(day => `<button type="button" class="calendar-day ${day.current ? '' : 'other'} ${day.selected ? 'selected' : ''} ${day.key === C.dayKey() ? 'today' : ''}" data-calendar-day="${day.key}" title="${day.key} · 点击或拖动选择" aria-label="${day.key}" aria-pressed="${day.selected}">${day.date.getDate()}</button>`).join('')}
     </div>
-    <div class="date-summary">已选：${escapeHTML(summary)} · 点击或拖动扫选；往回扫可撤销</div>
+    <div class="date-summary-row"><span class="date-summary">已选：${escapeHTML(summary)}</span><select class="calendar-quick-select" data-calendar-quick aria-label="快捷选择日期"><option value="">快捷选择</option><option value="workdays">选择本月工作日</option><option value="month">选择整月</option><option value="clear">清空所有日期</option></select></div>
   </div>`;
 }
 
@@ -549,20 +791,19 @@ function renderTripEditor(claim) {
   const active = expenseKinds.includes(state.selectedExpenseType) ? state.selectedExpenseType : expenseKinds[0] || state.selectedExpenseType;
   state.selectedExpenseType = active;
   const batchActions = !expenseKinds.length ? '' : state.expenseBatch
-    ? `${claim.travelerNames?.length ? '<button class="btn" data-action="assign-checked-expenses">变更报销人</button>' : ''}<button class="btn" data-action="select-all-expenses">${iconLabel('check', claim.expenses.filter(e => e.kind === active).length && state.checkedExpenses.size === claim.expenses.filter(e => e.kind === active).length ? '取消全选' : '全选')}</button><button class="btn danger" data-action="delete-checked-expenses">${iconLabel('trash', `批量删除${state.checkedExpenses.size ? `（${state.checkedExpenses.size}）` : ''}`)}</button><button class="btn" data-action="toggle-expense-batch">取消</button>`
+    ? `${claim.travelerNames?.length ? '<button class="btn" data-action="assign-checked-expenses">变更报销人</button>' : ''}<button class="btn danger" data-action="delete-checked-expenses">${iconLabel('trash', `批量删除${state.checkedExpenses.size ? `（${state.checkedExpenses.size}）` : ''}`)}</button><button class="btn" data-action="toggle-expense-batch">完成</button>`
     : `<button class="btn" data-action="toggle-expense-batch">批量操作</button>`;
   return `<section class="card">
     <div class="card-header"><div><h2>费用明细</h2><p>费用、发票与金额在同一清单核对和管理</p></div><div class="header-actions">${batchActions}<button class="btn soft" data-action="add-expense">${iconLabel('plus', '添加费用')}</button></div></div>
     <div class="card-body">
-      ${expenseKinds.length ? `<div class="expense-types" id="expense-types">${expenseKinds.map((kind, index) => `<button class="expense-tab ${active === kind ? 'active' : ''}" draggable="true" data-expense-tab="${kind}" data-index="${index}">${uiIcon(EXPENSE_ICONS[kind])}<span>${kind}</span><span class="tab-count">${claim.expenses.filter(e => e.kind === kind).length}</span></button>`).join('')}</div>${renderTripExpenseTable(claim, active)}` : `<div class="empty-state" style="min-height:160px"><div><div class="empty-icon">${uiIcon('fileText')}</div><h3>还没有费用项目</h3><p class="subtitle">点击“添加费用”，开始记录补助、交通或住宿。</p></div></div>`}
-      ${expenseKinds.length ? `<div class="table-footer"><span>当前类型 <strong>${escapeHTML(active)}</strong></span><span>${claim.expenses.filter(e => e.kind === active).length} 笔</span><span>报销总额 <strong>${C.formatMoney(C.claimTotal(claim))}</strong></span><span>发票 <strong>${C.formatMoney(C.invoiceTotal(claim))}</strong></span></div>` : ''}
+      ${expenseKinds.length ? `<div class="expense-types" id="expense-types">${expenseKinds.map((kind, index) => { const group = claim.expenses.filter(e => e.kind === kind); const groupTotal = group.reduce((sum, expense) => sum + C.expenseTotal(expense, claim), 0); const invoices = group.reduce((sum, expense) => sum + (expense.invoices || []).length, 0); return `<button class="expense-tab ${active === kind ? 'active' : ''}" draggable="true" data-expense-tab="${kind}" data-index="${index}"><span class="expense-tab-title">${uiIcon(EXPENSE_ICONS[kind])}<span>${escapeHTML(kind)}</span><span class="tab-count">${group.length} 笔</span></span><strong>${C.formatMoney(groupTotal)}</strong><small>${kind === '出差补助' ? '无需发票' : `${invoices} 份发票`}</small></button>`; }).join('')}</div>${renderTripExpenseTable(claim, active)}<datalist id="trip-city-options">${TRIP_CITIES.map(city => `<option value="${city}"></option>`).join('')}</datalist>` : `<div class="empty-state" style="min-height:160px"><div><div class="empty-icon">${uiIcon('fileText')}</div><h3>还没有费用项目</h3><p class="subtitle">点击“添加费用”，开始记录补助、交通或住宿。</p></div></div>`}
+      ${expenseKinds.length ? (() => { const group = claim.expenses.filter(e => e.kind === active); const invoices = group.reduce((sum, e) => sum + (e.invoices || []).length, 0); const total = group.reduce((sum, e) => sum + C.expenseTotal(e, claim), 0); return `<div class="selected-expense-summary"><div><strong>${escapeHTML(active)} · ${group.length} 笔</strong><span>合计 ${C.formatMoney(total)}${active === '出差补助' ? ' · 无需发票' : ` · ${invoices} 份发票 · 票面合计 ${C.formatMoney(group.flatMap(expense => expense.invoices).reduce((sum, invoice) => sum + Number(invoice.amount || 0), 0))}`}</span></div><button class="btn" data-action="add-another-expense">${iconLabel('plus', '再加一笔')}</button></div>`; })() : ''}
     </div>
   </section>`;
 }
 
 function renderTripExpenseTable(claim, kind) {
-  let items = claim.expenses.filter(expense => expense.kind === kind);
-  if (kind === '火车') items = [...items].sort((a, b) => (a.departureTime || '9999').localeCompare(b.departureTime || '9999'));
+  const items = sortedExpenseItems(claim, kind);
   if (!items.length) return `<div class="table-shell"><div class="empty-state" style="min-height:180px"><div><div class="empty-icon">${uiIcon(EXPENSE_ICONS[kind])}</div><h3>还没有费用项目</h3><p class="subtitle">点击“添加费用”，或使用右上角“导入发票”。</p></div></div></div>`;
   const key = `expense.${claim.id}.${kind}`, page = pageData(key, items.length), visible = items.slice(page.offset, page.offset + page.size);
   let table;
@@ -570,7 +811,67 @@ function renderTripExpenseTable(claim, kind) {
   else if (kind === '火车' || kind === '飞机') table = renderTransportTable(claim, visible, kind, page.offset);
   else if (kind === '打车') table = renderTaxiTable(claim, visible, page.offset);
   else table = renderHotelTable(claim, visible, page.offset);
-  return table + paginationControls(key, items.length);
+  return table + paginationControls(key, items.length) + '<div class="table-interaction-hint">拖动实线调整相邻列宽 · 点击表头排序 · 悬浮查看完整内容</div>';
+}
+
+function sortedExpenseItems(claim, kind) {
+  const items = claim.expenses.filter(expense => expense.kind === kind);
+  const sort = state.expenseSort[kind];
+  if (!sort?.column || sort.ascending == null) return kind === '火车' ? [...items].sort((a, b) => (a.departureTime || '9999').localeCompare(b.departureTime || '9999')) : items;
+  const value = expense => {
+    const invoice = (expense.invoices || [])[0];
+    const itinerary = (expense.itineraries || [])[0];
+    switch (sort.column) {
+      case 'person': return expense.claimant || '';
+      case 'days': return C.expenseDays(expense, claim);
+      case 'price': return Number(expense.unitPrice || 0);
+      case 'total': return C.expenseTotal(expense, claim);
+      case 'note': return expense.note || '';
+      case 'departure': return expense.departureTime || '';
+      case 'arrival': return expense.arrivalTime || '';
+      case 'origin': return expense.origin || '';
+      case 'destination': return expense.destination || '';
+      case 'number': return invoice?.number || '';
+      case 'invoice': return invoice?.name || '';
+      case 'itinerary': return itinerary?.name || '';
+      case 'amount': return Number(invoice?.amount || C.expenseTotal(expense, claim));
+      default: return '';
+    }
+  };
+  return [...items].sort((a, b) => {
+    const av = value(a), bv = value(b);
+    const result = typeof av === 'number' && typeof bv === 'number' ? av - bv : String(av).localeCompare(String(bv), 'zh-CN');
+    return sort.ascending ? result : -result;
+  });
+}
+
+function expenseColumns(kind) { return EXPENSE_TABLE_COLUMNS[kind] || []; }
+function expenseColumnGroup(claim, kind) {
+  const key = `expense.${claim.id}.${kind}`;
+  const overrides = state.tableWidths[key] || {};
+  return `<colgroup>${expenseColumns(kind).map(([id, , width]) => `<col data-col-id="${id}" style="width:${overrides[id] || width}px">`).join('')}</colgroup>`;
+}
+function expenseHeader(kind, id, title, sortable = true) {
+  if (!sortable) return `<th class="no-sort"><span class="column-title">${title}</span><span class="column-resizer" data-column-resizer="${id}"></span></th>`;
+  const sort = state.expenseSort[kind], active = sort?.column === id;
+  const arrow = active ? (sort.ascending ? '▲' : sort.ascending === false ? '▼' : '↕') : '↕';
+  return `<th class="sortable-header"><button class="sort-header-button" data-action="expense-sort" data-expense-kind="${attr(kind)}" data-column="${id}">${title}<span class="sort-arrow ${active ? 'active' : ''}">${arrow}</span></button><span class="column-resizer" data-column-resizer="${id}"></span></th>`;
+}
+function expenseTableStart(claim, kind) {
+  const key = `expense.${claim.id}.${kind}`;
+  const widths = expenseColumns(kind).map(([id, , width]) => Number((state.tableWidths[key] || {})[id] || width));
+  const minimum = widths.reduce((sum, width) => sum + width, 0);
+  return `<div class="table-shell"><table class="data-table expense-table" data-table-key="${attr(key)}" style="min-width:${minimum}px">${expenseColumnGroup(claim, kind)}`;
+}
+
+function batchSequenceHeader(items) {
+  const checked = items.length > 0 && items.every(item => state.checkedExpenses.has(item.id));
+  return `<th class="no-sort sequence-select-header"><span class="column-title"><input type="checkbox" data-action="select-all-expenses" ${checked ? 'checked' : ''} title="全选当前页" aria-label="全选当前页"></span><span class="column-resizer" data-column-resizer="sequence"></span></th>`;
+}
+
+function expenseSequenceCell(expense, number) {
+  if (!state.expenseBatch) return `<td>${number}</td>`;
+  return `<td><input type="checkbox" data-action="check-expense" data-expense-id="${attr(expense.id)}" ${state.checkedExpenses.has(expense.id) ? 'checked' : ''} aria-label="选择第${number}行"></td>`;
 }
 
 function expenseField(expense, property, type = 'text', extra = '') {
@@ -587,46 +888,52 @@ function invoiceNumberStack(expense) {
   return `<div class="stacked-cell">${expense.invoices.map(invoice => `<input class="cell-input" data-invoice-id="${attr(invoice.id)}" data-invoice-property="number" value="${attr(invoice.number || '')}" aria-label="发票号码">`).join('')}</div>`;
 }
 function invoiceFileStack(expense) {
-  if (!expense.invoices.length) return `<button class="row-action" data-action="upload-expense" data-expense-id="${attr(expense.id)}" title="上传发票">${uiIcon('upload')}</button>`;
+  if (!expense.invoices.length) return '—';
   return `<div class="stacked-cell">${expense.invoices.map(invoice => fileChip(invoice, ['invoice', expense.id, invoice.id])).join('')}</div>`;
 }
-function invoiceAmountStack(expense) {
-  if (!expense.invoices.length) return `<input class="cell-input cell-money" data-expense-money="${attr(expense.id)}" data-property="unitPrice" value="${C.inputMoney(expense.unitPrice)}" aria-label="费用金额">`;
+function invoiceAmountStack(expense, property = 'unitPrice') {
+  if (!expense.invoices.length) return `<input class="cell-input cell-money" data-expense-money="${attr(expense.id)}" data-property="${property}" value="${C.inputMoney(property === 'totalAmount' ? C.expenseTotal(expense, getClaim()) : expense.unitPrice)}" aria-label="费用金额">`;
   return `<div class="stacked-cell">${expense.invoices.map(invoice => `<input class="cell-input cell-money" inputmode="decimal" data-invoice-money="${attr(invoice.id)}" value="${C.inputMoney(invoice.amount)}" aria-label="发票金额">`).join('')}</div>`;
 }
 function itinerarySlots(expense) {
   const itineraries = [...(expense.itineraries || [])];
   const used = new Set();
   const slots = expense.invoices.map(invoice => {
-    const match = itineraries.find(file => file.number && invoice.number && file.number === invoice.number && !used.has(file.id));
+    const number = C.invoiceKey(invoice.number);
+    const match = itineraries.find(file => number && C.invoiceKey(file.referenceInvoiceNumber || file.number) === number && !used.has(file.id));
     if (!match) return null;
     used.add(match.id); return match;
   });
-  for (const file of itineraries) if (!used.has(file.id)) slots.push(file);
+  for (const file of itineraries) {
+    if (used.has(file.id)) continue;
+    const index = slots.indexOf(null);
+    if (index < 0) slots.push(file); else slots[index] = file;
+  }
   return slots.length ? slots : [null];
 }
 function itineraryStack(expense) {
+  if (!(expense.itineraries || []).length) return '—';
   return `<div class="stacked-cell">${itinerarySlots(expense).map(file => file
     ? fileChip(file, ['itinerary', expense.id, file.id])
-    : `<button class="row-action" data-action="upload-itinerary" data-expense-id="${attr(expense.id)}" title="上传行程单">${uiIcon('fileText')}</button>`
+    : '—'
   ).join('')}</div>`;
 }
 
 function renderSubsidyTable(claim, items, offset) {
-  return `<div class="table-shell"><table class="data-table"><thead><tr>${state.expenseBatch ? '<th class="no-sort">选择</th>' : ''}<th class="no-sort">序号</th><th class="no-sort">报销人</th><th class="no-sort">天数</th><th class="no-sort">单价（元 / 天）</th><th class="no-sort">合计（元）</th><th class="no-sort">备注</th><th class="no-sort">操作</th></tr></thead><tbody>
-    ${items.map((expense, index) => `<tr>${expenseSelectCell(expense)}<td>${offset + index + 1}</td><td>${personSelect(claim, expense)}</td><td>${C.expenseDays(expense, claim)} 天</td><td><input class="cell-input cell-money" data-expense-money="${attr(expense.id)}" data-property="unitPrice" value="${C.inputMoney(expense.unitPrice)}"></td><td><strong>${C.formatMoney(C.expenseTotal(expense, claim))}</strong></td><td>${expenseField(expense, 'note')}</td><td>${rowActions(expense, false)}</td></tr>`).join('')}
+  return `${expenseTableStart(claim, '出差补助')}<thead><tr>${state.expenseBatch ? batchSequenceHeader(items) : expenseHeader('出差补助', 'sequence', '序号', false)}${expenseHeader('出差补助', 'person', '报销人')}${expenseHeader('出差补助', 'days', '天数')}${expenseHeader('出差补助', 'price', '单价（元 / 天）')}${expenseHeader('出差补助', 'total', '合计（元）')}${expenseHeader('出差补助', 'note', '备注')}${expenseHeader('出差补助', 'operations', '操作', false)}</tr></thead><tbody>
+    ${items.map((expense, index) => `<tr>${expenseSequenceCell(expense, offset + index + 1)}<td>${personSelect(claim, expense)}</td><td>${expenseDatesButton(expense, claim)}</td><td><input class="cell-input cell-money" data-expense-money="${attr(expense.id)}" data-property="unitPrice" value="${C.inputMoney(expense.unitPrice)}"></td><td><strong>${C.formatMoney(C.expenseTotal(expense, claim))}</strong></td><td>${expenseField(expense, 'note')}</td><td>${rowActions(expense, false, false)}</td></tr>`).join('')}
   </tbody></table></div>`;
 }
 
 function renderTransportTable(claim, items, kind, offset) {
   const train = kind === '火车';
-  return `<div class="table-shell"><table class="data-table"><thead><tr>${state.expenseBatch ? '<th class="no-sort">选择</th>' : ''}<th class="no-sort">序号</th><th class="no-sort">报销人</th>${train ? '<th class="no-sort">出发日期</th>' : ''}<th class="no-sort">起始地</th>${train ? '<th class="no-sort">到达日期</th>' : ''}<th class="no-sort">目的地</th><th class="no-sort">发票号码</th><th class="no-sort">发票</th><th class="no-sort">发票金额（元）</th><th class="no-sort">操作</th></tr></thead><tbody>
+  return `${expenseTableStart(claim, kind)}<thead><tr>${state.expenseBatch ? batchSequenceHeader(items) : expenseHeader(kind, 'sequence', '序号', false)}${expenseHeader(kind, 'person', '报销人')}${train ? expenseHeader(kind, 'departure', '出发日期') : ''}${expenseHeader(kind, 'origin', '起始地')}${train ? expenseHeader(kind, 'arrival', '到达日期') : ''}${expenseHeader(kind, 'destination', '目的地')}${expenseHeader(kind, 'number', '发票号码')}${expenseHeader(kind, 'invoice', '发票')}${expenseHeader(kind, 'amount', '发票金额（元）')}${expenseHeader(kind, 'operations', '操作', false)}</tr></thead><tbody>
     ${items.map((expense, index) => { return `<tr>
-      ${expenseSelectCell(expense)}<td>${offset + index + 1}</td><td>${personSelect(claim, expense)}</td>
+      ${expenseSequenceCell(expense, offset + index + 1)}<td>${personSelect(claim, expense)}</td>
       ${train ? `<td><input class="cell-input" type="date" data-expense-id="${attr(expense.id)}" data-property="departureTime" value="${attr((expense.departureTime || '').slice(0,10))}"></td>` : ''}
-      <td>${expenseField(expense, 'origin', 'text', 'placeholder="起始地"')}</td>
+      <td>${expenseField(expense, 'origin', 'text', 'list="trip-city-options" placeholder="起始地" aria-label="起始地"')}</td>
       ${train ? `<td><input class="cell-input" type="date" data-expense-id="${attr(expense.id)}" data-property="arrivalTime" value="${attr((expense.arrivalTime || expense.departureTime || '').slice(0,10))}"></td>` : ''}
-      <td>${expenseField(expense, 'destination', 'text', 'placeholder="目的地"')}</td>
+      <td>${expenseField(expense, 'destination', 'text', 'list="trip-city-options" placeholder="目的地" aria-label="目的地"')}</td>
       <td>${invoiceNumberStack(expense)}</td>
       <td>${invoiceFileStack(expense)}</td>
       <td>${invoiceAmountStack(expense)}</td>
@@ -635,9 +942,9 @@ function renderTransportTable(claim, items, kind, offset) {
 }
 
 function renderTaxiTable(claim, items, offset) {
-  return `<div class="table-shell"><table class="data-table"><thead><tr>${state.expenseBatch ? '<th class="no-sort">选择</th>' : ''}<th class="no-sort">序号</th><th class="no-sort">报销人</th><th class="no-sort">发票号码</th><th class="no-sort">发票</th><th class="no-sort">行程单</th><th class="no-sort">发票金额（元）</th><th class="no-sort">操作</th></tr></thead><tbody>
+  return `${expenseTableStart(claim, '打车')}<thead><tr>${state.expenseBatch ? batchSequenceHeader(items) : expenseHeader('打车', 'sequence', '序号', false)}${expenseHeader('打车', 'person', '报销人')}${expenseHeader('打车', 'number', '发票号码')}${expenseHeader('打车', 'invoice', '发票')}${expenseHeader('打车', 'itinerary', '行程单')}${expenseHeader('打车', 'amount', '发票金额（元）')}${expenseHeader('打车', 'operations', '操作', false)}</tr></thead><tbody>
     ${items.map((expense, index) => { return `<tr>
-      ${expenseSelectCell(expense)}<td>${offset + index + 1}</td><td>${personSelect(claim, expense)}</td>
+      ${expenseSequenceCell(expense, offset + index + 1)}<td>${personSelect(claim, expense)}</td>
       <td>${invoiceNumberStack(expense)}</td>
       <td>${invoiceFileStack(expense)}</td>
       <td>${itineraryStack(expense)}</td>
@@ -647,42 +954,33 @@ function renderTaxiTable(claim, items, offset) {
 }
 
 function renderHotelTable(claim, items, offset) {
-  return `<div class="table-shell"><table class="data-table"><thead><tr>${state.expenseBatch ? '<th class="no-sort">选择</th>' : ''}<th class="no-sort">序号</th><th class="no-sort">报销人</th><th class="no-sort">入住晚数</th><th class="no-sort">发票号码</th><th class="no-sort">发票</th><th class="no-sort">发票金额（元）</th><th class="no-sort">操作</th></tr></thead><tbody>
-    ${items.map((expense, index) => { const amount = expense.totalAmount != null ? expense.totalAmount : C.expenseTotal(expense, claim); return `<tr>${expenseSelectCell(expense)}<td>${offset + index + 1}</td><td>${personSelect(claim, expense)}</td><td>${C.expenseDays(expense, claim)} 晚</td>
+  return `${expenseTableStart(claim, '住宿')}<thead><tr>${state.expenseBatch ? batchSequenceHeader(items) : expenseHeader('住宿', 'sequence', '序号', false)}${expenseHeader('住宿', 'person', '报销人')}${expenseHeader('住宿', 'days', '入住晚数')}${expenseHeader('住宿', 'number', '发票号码')}${expenseHeader('住宿', 'invoice', '发票')}${expenseHeader('住宿', 'amount', '发票金额（元）')}${expenseHeader('住宿', 'operations', '操作', false)}</tr></thead><tbody>
+    ${items.map((expense, index) => { return `<tr>${expenseSequenceCell(expense, offset + index + 1)}<td>${personSelect(claim, expense)}</td><td>${expenseDatesButton(expense, claim)}</td>
       <td>${invoiceNumberStack(expense)}</td>
       <td>${invoiceFileStack(expense)}</td>
-      <td><input class="cell-input cell-money" data-expense-money="${attr(expense.id)}" data-property="totalAmount" value="${C.inputMoney(amount)}"></td>
+      <td>${invoiceAmountStack(expense, 'totalAmount')}</td>
       <td>${rowActions(expense, false)}</td></tr>`; }).join('')}
   </tbody></table></div>`;
 }
 
-function expenseSelectCell(expense) {
-  return state.expenseBatch ? `<td><input type="checkbox" data-action="check-expense" data-expense-id="${attr(expense.id)}" ${state.checkedExpenses.has(expense.id) ? 'checked' : ''} aria-label="选择费用行"></td>` : '';
-}
-
-function rowActions(expense, itinerary) {
+function rowActions(expense, itinerary, acceptsInvoices = true) {
   return `<div class="row-actions">
     <button class="row-action" data-action="copy-expense" data-expense-id="${attr(expense.id)}" title="复制行">${uiIcon('copy')}</button>
-    <button class="row-action" data-action="upload-expense" data-expense-id="${attr(expense.id)}" title="上传发票">${uiIcon('upload')}</button>
-    ${itinerary ? `<button class="row-action" data-action="upload-itinerary" data-expense-id="${attr(expense.id)}" title="上传行程单">${uiIcon('fileText')}</button>` : ''}
+    ${acceptsInvoices ? `<button class="row-action expense-file-actions" data-action="expense-file-actions" data-expense-id="${attr(expense.id)}" title="附件操作" aria-label="附件操作">${uiIcon('upload')}</button>` : ''}
     <button class="row-action danger" data-action="delete-expense" data-expense-id="${attr(expense.id)}" title="删除行">${uiIcon('trash')}</button>
   </div>`;
 }
 
 function fileChip(file, dataset) {
-  return `<button class="file-chip" data-action="preview-file" data-scope="${attr(dataset[0])}" data-expense-id="${attr(dataset[1])}" data-file-id="${attr(dataset[2])}" title="${attr(file.name)}">${uiIcon('fileText')}<span>${escapeHTML(file.name)}</span></button>`;
-}
-
-function renderSimpleEditor(claim) {
-  const invoiceTotal = C.invoiceTotal(claim), total = C.claimTotal(claim);
-  return `<section class="card">
-    <div class="card-header"><div><h2>${claim.kind === '餐补' ? '餐补计算' : '补贴信息'}</h2><p>${claim.kind === '餐补' ? '报销总额按日期天数 × 每日单价计算' : '补贴总额单独填写，发票金额独立统计'}</p></div></div>
-    <div class="card-body"><div class="stats-grid" style="grid-template-columns:repeat(3,1fr);margin:4px 0 0">
-      <div class="stat-card"><div class="label">报销总额</div><div class="value" style="font-size:20px">${C.formatMoney(total)}</div></div>
-      <div class="stat-card"><div class="label">发票总额</div><div class="value" style="font-size:20px">${C.formatMoney(invoiceTotal)}</div></div>
-      <div class="stat-card"><div class="label">发票数量</div><div class="value" style="font-size:20px">${C.invoiceCount(claim)} 份</div></div>
-    </div></div>
-  </section>`;
+  const attributes = `data-scope="${attr(dataset[0])}" data-expense-id="${attr(dataset[1])}" data-file-id="${attr(dataset[2])}"`;
+  if (dataset[0] !== 'cover') {
+    const ext = file.name.match(/\.[^.]+$/)?.[0] || '';
+    const stem = ext ? file.name.slice(0, -ext.length) : file.name;
+    return `<div class="trip-file-cell" title="${attr(file.name)}"><button class="file-chip" data-action="preview-file" ${attributes} aria-label="预览 ${attr(file.name)}">${uiIcon('fileText')}</button>
+      <input class="cell-input" data-file-name ${attributes} aria-label="附件文件名" value="${attr(stem)}"><small>${escapeHTML(ext)}</small></div>`;
+  }
+  const thumbnail = dataset[0] === 'cover' && file.mime?.startsWith('image/') ? ' data-cover-thumbnail' : '';
+  return `<button class="file-chip" data-action="preview-file" ${attributes}${thumbnail} title="${attr(file.name)}">${uiIcon('fileText')}<span>${escapeHTML(file.name)}</span></button>`;
 }
 
 function sortedLedgerRows(claim) {
@@ -710,20 +1008,28 @@ function sortedLedgerRows(claim) {
 function ledgerHeader(id, title) {
   const active = state.ledgerSort.column === id;
   const arrow = active ? (state.ledgerSort.ascending === true ? '▲' : state.ledgerSort.ascending === false ? '▼' : '↕') : '';
-  return `<th data-action="ledger-sort" data-column="${id}">${title}<span style="opacity:${active ? .8 : .25};font-size:8px;margin-left:3px">${arrow || '↕'}</span></th>`;
+  if (id === 'sequence') return `<th class="no-sort"><span class="column-title">${title}</span><span class="column-resizer" data-column-resizer="${id}"></span></th>`;
+  return `<th class="sortable-header"><button class="sort-header-button" data-action="ledger-sort" data-column="${id}">${title}<span class="sort-arrow ${active ? 'active' : ''}">${arrow || '↕'}</span></button><span class="column-resizer" data-column-resizer="${id}"></span></th>`;
 }
 
 function renderLedgerCard(claim) {
   const rows = sortedLedgerRows(claim);
   const key = `ledger.${claim.id}`, page = pageData(key, rows.length), visibleRows = rows.slice(page.offset, page.offset + page.size);
+  const overrides = state.tableWidths[key] || {};
+  const columns = LEDGER_COLUMNS;
+  const colgroup = `<colgroup>${columns.map(([id, , width]) => `<col data-col-id="${id}" style="width:${overrides[id] || width}px">`).join('')}</colgroup>`;
+  const minimum = columns.reduce((sum, [id, , width]) => sum + (overrides[id] || width), 0);
+  const ledgerSequenceHeader = state.ledgerBatch
+    ? `<th class="no-sort sequence-select-header"><span class="column-title"><input type="checkbox" data-action="select-all-ledger" ${visibleRows.length && visibleRows.every(row => state.checkedLedger.has(row.id)) ? 'checked' : ''} title="全选当前页" aria-label="全选当前页"></span><span class="column-resizer" data-column-resizer="sequence"></span></th>`
+    : ledgerHeader('sequence', '序号');
   const batchActions = state.ledgerBatch
-    ? `${claim.travelerNames?.length ? '<button class="btn" data-action="assign-checked-ledger">变更报销人</button>' : ''}<button class="btn" data-action="select-all-ledger">${iconLabel('check', rows.length && state.checkedLedger.size === rows.length ? '取消全选' : '全选')}</button><button class="btn danger" data-action="delete-checked-ledger">${iconLabel('trash', `批量删除${state.checkedLedger.size ? `（${state.checkedLedger.size}）` : ''}`)}</button><button class="btn" data-action="toggle-ledger-batch">取消</button>`
+    ? `${claim.travelerNames?.length ? '<button class="btn" data-action="assign-checked-ledger">变更报销人</button>' : ''}<button class="btn danger" data-action="delete-checked-ledger">${iconLabel('trash', `批量删除${state.checkedLedger.size ? `（${state.checkedLedger.size}）` : ''}`)}</button><button class="btn" data-action="toggle-ledger-batch">完成</button>`
     : `<button class="btn" data-action="toggle-ledger-batch">批量操作</button>`;
   return `<section class="card" id="ledger-card">
-    <div class="card-header"><div><h2>报销清单</h2><p>${claim.kind === '出差' ? '默认按明细类型排序，可在表头切换排序' : '发票与费用逐行核对，报销总额与发票金额独立统计'}</p></div><div class="ledger-tools">${batchActions}<button class="btn" data-action="export-ledger">${iconLabel('download', '导出')}</button></div></div>
-    <div class="card-body">${rows.length ? `<div class="table-shell"><table class="data-table" style="min-width:1120px"><thead><tr>${state.ledgerBatch ? '<th class="no-sort">选择</th>' : ''}${ledgerHeader('sequence', '序号')}${ledgerHeader('date', '日期')}${ledgerHeader('person', '报销人')}${ledgerHeader('number', '发票号码')}${ledgerHeader('invoice', '发票')}${ledgerHeader('amount', '发票金额（元）')}${ledgerHeader('reimbursement', '报销单金额（元）')}${ledgerHeader('detail', '明细')}${ledgerHeader('purpose', '用途')}<th class="no-sort">操作</th></tr></thead><tbody>
+    <div class="card-header"><div><h2>报销清单</h2><p>${claim.kind === '出差' ? '发票与费用逐行核对' : '发票与费用逐行核对，报销总额与发票金额独立统计'}</p></div><div class="ledger-tools">${batchActions}<button class="btn" data-action="export-ledger">${iconLabel('download', '导出')}</button></div></div>
+    <div class="card-body">${rows.length ? `<div class="table-shell"><table class="data-table ledger-table" data-table-key="${attr(key)}" style="min-width:${minimum}px">${colgroup}<thead><tr>${ledgerSequenceHeader}${ledgerHeader('date', '日期')}${ledgerHeader('person', '报销人')}${ledgerHeader('number', '发票号码')}${ledgerHeader('invoice', '发票')}${ledgerHeader('amount', '发票金额（元）')}${ledgerHeader('reimbursement', '报销单金额（元）')}${ledgerHeader('detail', '明细')}${ledgerHeader('purpose', '用途')}<th class="no-sort"><span class="column-title">操作</span><span class="column-resizer" data-column-resizer="operations"></span></th></tr></thead><tbody>
       ${visibleRows.map((row, index) => `<tr>
-        ${ledgerSelectCell(row)}<td>${page.offset + index + 1}</td><td><input class="cell-input" type="date" data-ledger-id="${attr(row.id)}" data-ledger-property="date" value="${attr(row.date || '')}"></td>
+        ${ledgerSequenceCell(row, page.offset + index + 1)}<td><input class="cell-input" type="date" data-ledger-id="${attr(row.id)}" data-ledger-property="date" value="${attr(row.date || '')}"></td>
         <td><select class="cell-select" data-ledger-id="${attr(row.id)}" data-ledger-property="claimant"><option value="">未填写</option>${C.uniqueNames([...(claim.travelerNames || []), row.claimant].filter(Boolean)).map(name => `<option ${row.claimant === name ? 'selected' : ''}>${escapeHTML(name)}</option>`).join('')}</select></td>
         <td><input class="cell-input" data-invoice-id="${attr(row.invoice?.id)}" data-invoice-property="number" value="${attr(row.invoice?.number || '')}"></td>
         <td>${row.invoice ? fileChip(row.invoice, ['invoice', row.expenseID, row.invoice.id]) : '—'}</td>
@@ -733,50 +1039,54 @@ function renderLedgerCard(claim) {
         <td><span title="${attr(row.purpose)}">${escapeHTML(row.purpose || '未填写')}</span></td>
         <td><div class="row-actions"><button class="row-action" data-action="copy-ledger" data-ledger-id="${attr(row.id)}" title="复制行">${uiIcon('copy')}</button><button class="row-action" data-action="replace-ledger" data-ledger-id="${attr(row.id)}" title="上传发票">${uiIcon('upload')}</button><button class="row-action danger" data-action="delete-ledger" data-ledger-id="${attr(row.id)}" title="删除行">${uiIcon('trash')}</button></div></td>
       </tr>`).join('')}</tbody></table></div>` : `<div class="empty-state" style="min-height:170px"><div><div class="empty-icon">${uiIcon('fileText')}</div><h3>暂无发票</h3><p class="subtitle">点击右上角“导入发票”，支持一次选择多个 PDF。</p></div></div>`}
-      <div class="table-footer"><span>${rows.length} 行 · ${C.invoiceCount(claim)} 份发票</span><span>票面合计 <strong>${C.formatMoney(C.invoiceTotal(claim))}</strong></span><span>报销单金额合计 <strong>${C.formatMoney(rows.reduce((sum, row) => sum + Number(row.reimbursementAmount || 0), 0))}</strong></span><span>差额 <strong>${C.formatMoney(C.difference(claim))}</strong></span></div>
+      <div class="table-footer"><span>${rows.length} 行 · ${C.invoiceCount(claim)} 份发票</span><span>票面合计 <strong>${C.formatMoney(C.invoiceTotal(claim))}</strong></span><span class="ledger-reimbursement">报销单金额合计 <strong>${C.formatMoney(rows.reduce((sum, row) => sum + Number(row.reimbursementAmount || 0), 0))}</strong></span></div>
+      <div class="table-footer ledger-difference"><span>差额（报销总额 − 发票总额） <strong>${C.formatMoney(C.difference(claim))}</strong></span><span>${claim.kind === '出差' ? '用途自动取出差事由，报销总额按费用明细计算。' : claim.kind === '餐补' ? '报销总额按天数 × 单价计算，与清单金额独立。' : '报销总额在基本信息中填写，与清单金额独立。'}</span></div>
       ${rows.length ? paginationControls(key, rows.length) : ''}
     </div>
   </section>`;
 }
 
-function ledgerSelectCell(row) {
-  return state.ledgerBatch ? `<td><input type="checkbox" data-action="check-ledger" data-ledger-id="${attr(row.id)}" ${state.checkedLedger.has(row.id) ? 'checked' : ''} aria-label="选择发票行"></td>` : '';
+function ledgerSequenceCell(row, number) {
+  return state.ledgerBatch
+    ? `<td><input type="checkbox" data-action="check-ledger" data-ledger-id="${attr(row.id)}" ${state.checkedLedger.has(row.id) ? 'checked' : ''} aria-label="选择第${number}行"></td>`
+    : `<td>${number}</td>`;
 }
 
 function renderPersonDetailCard(claim) {
-  const names = C.personNames(claim).filter(Boolean);
-  if (!names.length) names.push('未分配');
+  const names = C.personNames(claim);
   return `<section class="card"><div class="card-header"><div><h2>个人明细</h2><p>每笔费用归属一位报销人；个人合计与整体总额同步</p></div><button class="btn soft" data-action="preview-summary">${iconLabel('eye', '预览清单')}</button></div><div class="card-body">
     <div class="person-summary-row">${names.map(name => {
-      const expenses = name === '未分配' ? claim.expenses.filter(expense => !expense.claimant) : C.personExpenses(claim, name);
+      const expenses = C.personExpenses(claim, name);
       const amount = expenses.reduce((sum, expense) => sum + C.expenseTotal(expense, claim), 0);
-      const days = Math.max(0, ...expenses.map(expense => C.expenseDays(expense, claim)));
+      const days = C.personDays(claim, name);
       const invoices = expenses.reduce((sum, expense) => sum + (expense.invoices || []).length, 0);
-      return `<button class="person-summary-card" data-action="preview-person" data-person="${attr(name)}"><span class="person-summary-name">${uiIcon('user')}${escapeHTML(name)}</span><strong>${C.formatMoney(amount)}</strong><small>${days} 天 · ${expenses.length} 笔 · ${invoices} 份发票</small></button>`;
+      return `<button class="person-summary-card" data-action="preview-person" data-person="${attr(name ?? '未分配')}"><span class="person-summary-name">${uiIcon('user')}${escapeHTML(name ?? '未分配')}</span><strong>${C.formatMoney(amount)}</strong><small>${days} 天 · ${expenses.length} 笔 · ${invoices} 份发票</small></button>`;
     }).join('')}</div>
   </div></section>`;
 }
 
 function renderCoverCard(claim) {
   const subtitle = claim.kind === '出差' ? '出差报销单按所有出差人合并预览' : '填写日期、用途、大写金额、制单及领款人';
+  const help = '支持 PNG、JPEG、HEIC、TIFF、BMP、GIF，按上传顺序打印。';
   return `<section class="card"><div class="card-header"><div><h2>报销单</h2><p>${subtitle}；打印时排在本记录发票上方</p></div><div class="header-actions"><button class="btn" data-action="preview-form">${iconLabel('fileText', '预览报销单')}</button><button class="btn soft" data-action="upload-cover">${iconLabel('upload', '上传图片')}</button></div></div><div class="card-body">
-    ${(claim.covers || []).length ? claim.covers.map(file => `<div class="cover-row">${fileChip(file, ['cover', '', file.id])}<button class="row-action danger" data-action="delete-cover" data-file-id="${attr(file.id)}" title="删除报销单">${uiIcon('trash')}</button></div>`).join('') : '<div class="settings-help">支持 PNG、JPEG、HEIC、TIFF、BMP、GIF；按上传顺序导出。</div>'}
+    ${(claim.covers || []).length ? claim.covers.map(file => `<div class="cover-row">${fileChip(file, ['cover', '', file.id])}<button class="row-action danger" data-action="delete-cover" data-file-id="${attr(file.id)}" title="删除报销单">${uiIcon('trash')}</button></div>`).join('') : `<div class="settings-help">${help}</div>`}
   </div></section>`;
 }
 
 function renderSettings() {
   const path = state.dataPath || {};
-  document.getElementById('main-content').innerHTML = `${pageHeader({ eyebrow: 'SETTINGS', title: '设置', subtitle: '偏好修改自动保存到这台电脑。' })}
+  const databaseStatus = path.ready === false ? `数据库异常：${path.error || '无法载入数据'}` : '数据库就绪';
+  document.getElementById('main-content').innerHTML = `${pageHeader({ title: '设置', subtitle: '偏好修改自动保存到这台电脑。' })}
     <div class="settings-layout">
-      <section class="card"><div class="card-header"><div><h2>通用</h2><p>启动页面与侧边栏显示内容</p></div></div><div class="card-body"><div class="field"><label>启动页面</label><select data-setting="startup"><option value="home" ${state.settings.startup === 'home' ? 'selected' : ''}>首页</option><option value="records" ${state.settings.startup === 'records' ? 'selected' : ''}>全部记录</option></select></div></div></section>
+      <section class="card"><div class="card-header"><div><h2>通用</h2><p>选择下次打开软件时显示的页面</p></div></div><div class="card-body"><div class="field"><label>启动页面</label><select data-setting="startup"><option value="home" ${state.settings.startup === 'home' ? 'selected' : ''}>首页</option><option value="records" ${state.settings.startup === 'records' ? 'selected' : ''}>全部记录</option></select></div></div></section>
       <section class="card"><div class="card-header"><div><h2>界面文字</h2><p>显示在左下角设置按钮上方，最多 14 字</p></div></div><div class="card-body">${settingField('设置按钮上方文字', 'caption', '轻记每一笔，安心每一天')}</div></section>
       <section class="card"><div class="card-header"><div><h2>默认值</h2><p>用于新建记录或添加费用；已有记录保留当前设置</p></div></div><div class="card-body"><div class="settings-grid">
-        ${settingField('报销人', 'traveler', '多个姓名用逗号分隔')}${settingField('出差补助 / 人天', 'subsidyPrice', '例如 50.00', 'money')}${settingField('餐补 / 天', 'mealPrice', '例如 30.00', 'money')}${settingField('部门', 'department', '默认部门')}${settingField('出差事由', 'tripPurpose', '默认出差事由')}${settingField('餐补用途', 'mealPurpose', '例如 招待费')}
+        ${settingField('报销人', 'traveler', '多个姓名用逗号分隔')}${settingField('出差补助 / 人天', 'subsidyPrice', '例如 50.00', 'money')}${settingField('计日 / 天', 'mealPrice', '例如 30.00', 'money')}${settingField('部门', 'department', '默认部门')}${settingField('出差事由', 'tripPurpose', '默认出差事由')}${settingField('计日用途', 'mealPurpose', '例如 招待费')}
       </div></div></section>
       <section class="card"><div class="card-header"><div><h2>附件命名</h2><p>上传后自动重命名，重复时自动添加 _1、_2 等后缀</p></div></div><div class="card-body"><div class="settings-grid">${settingField('发票命名格式', 'invoiceFormat', '{报销人}{发票号码}')}${settingField('行程单命名格式', 'itineraryFormat', '{报销人}{行程单号}')}</div><div class="settings-help" style="margin-top:10px">可用字段：{报销人}、{发票号码}、{行程单号}、{报销名称}、{费用类型}、{原文件名}、{日期}</div></div></section>
       <section class="card"><div class="card-header"><div><h2>打印发票</h2><p>仅导出报销单、发票与行程单，不添加文字说明</p></div></div><div class="card-body"><div class="settings-help">每页上下各一张，火车票连续打印两份；行程单自动裁切底部空白，PDF 的全部页面均保留。</div><div class="header-actions" style="margin-top:12px"><span class="settings-help">共 ${state.claims.length} 条记录 · ${state.claims.reduce((sum, claim) => sum + C.invoiceCount(claim), 0)} 份发票</span><button class="btn primary" data-action="print-all" ${state.claims.length ? '' : 'disabled'}>${iconLabel('printer', '打印全部发票')}</button><button class="btn" data-action="export-all-invoices" ${state.claims.length ? '' : 'disabled'}>${iconLabel('folder', '导出发票')}</button></div></div></section>
-      <section class="card"><div class="card-header"><div><h2>数据与存储</h2><p>SQLite 本地数据库；发票、行程单与报销单保留独立副本</p></div></div><div class="card-body"><div class="field"><label>数据存储路径</label><div class="mono">${escapeHTML(path.root || '')}</div></div><div class="field" style="margin-top:10px"><label>数据库文件</label><div class="mono">${escapeHTML(path.database || '')}</div></div><div class="header-actions" style="margin-top:12px"><button class="btn" data-action="copy-data-path">${iconLabel('copy', '复制路径')}</button><button class="btn" data-action="open-data-dir">${iconLabel('folder', '打开数据目录')}</button></div><div class="settings-help" style="margin-top:10px">备份时先退出软件，再复制整个数据文件夹；恢复时整体还原。</div></div></section>
-      <section class="card"><div class="card-header"><div><h2>关于 Reimbur · 轻记报销</h2><p>版本 ${escapeHTML(state.appVersion)} · Windows 软件</p></div></div><div class="card-body"><div style="display:flex;justify-content:space-between;gap:12px;align-items:center"><div><strong>支持 Windows 10/11 · Electron / SQLite / PDF.js</strong><p class="settings-help">数据仅保存在本机，修改自动保存。票面金额自动识别并支持手动修改，未识别时请补填；行程单不计入发票统计。</p></div><button class="btn soft" data-action="github">GitHub · SherlockerSun/Reimbur</button></div></div></section>
+      <section class="card"><div class="card-header"><div><h2>数据与存储</h2><p>SQLite 本地数据库；发票、行程单与报销单保留独立副本</p></div></div><div class="card-body"><div class="field"><label>数据存储路径</label><div class="mono">${escapeHTML(path.root || '')}</div></div><div class="field" style="margin-top:10px"><label>数据库文件</label><div class="mono">${escapeHTML(path.database || '')}</div><small class="field-hint" role="status">${escapeHTML(databaseStatus)}</small></div><div class="header-actions" style="margin-top:12px"><button class="btn" data-action="copy-data-path">${iconLabel('copy', '复制路径')}</button><button class="btn" data-action="open-data-dir">${iconLabel('folder', '打开数据目录')}</button></div><div class="settings-help" style="margin-top:10px">备份时先退出软件，再复制整个数据文件夹；恢复时整体还原。</div></div></section>
+      <section class="card"><div class="card-header"><div><h2>关于 Reimbur</h2><p>版本 ${escapeHTML(state.appVersion)} · Windows 软件</p></div></div><div class="card-body"><div style="display:flex;justify-content:space-between;gap:12px;align-items:center"><div><strong>支持 Windows 10/11 · Electron / SQLite / PDF.js</strong><p class="settings-help">数据仅保存在本机，修改自动保存。票面金额自动识别并支持手动修改，未识别时请补填；行程单不计入发票统计。</p></div><button class="btn soft" data-action="github">GitHub · SherlockerSun/Reimbur</button></div></div></section>
     </div>`;
 }
 function settingField(label, key, placeholder, type = '') {
@@ -789,12 +1099,25 @@ function bindClaimViewEvents() {
   if (grid) {
     grid.addEventListener('pointerdown', beginCalendarSweep);
     grid.addEventListener('pointerover', moveCalendarSweep);
+    grid.addEventListener('click', event => {
+      const button = event.target.closest('[data-calendar-day]');
+      if (event.detail !== 0 || !button) return;
+      const dates = new Set(claim.dates);
+      const date = button.dataset.calendarDay;
+      if (dates.has(date)) dates.delete(date); else dates.add(date);
+      claim.dates = [...dates].sort();
+      queueSave({ sidebar: true });
+      renderClaim();
+    });
   }
   const traveler = document.getElementById('traveler-input');
   if (traveler) {
     traveler.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ',') { event.preventDefault(); commitTravelerInput(); } });
     traveler.addEventListener('blur', commitTravelerInput);
   }
+  document.querySelectorAll('[data-edit-traveler]').forEach(label => {
+    label.addEventListener('dblclick', () => editTravelerTag(label));
+  });
   document.querySelectorAll('[data-expense-tab]').forEach(tab => {
     tab.addEventListener('dragstart', event => { event.dataTransfer.setData('text/plain', tab.dataset.expenseTab); tab.classList.add('dragging'); });
     tab.addEventListener('dragend', () => tab.classList.remove('dragging'));
@@ -802,13 +1125,29 @@ function bindClaimViewEvents() {
     tab.addEventListener('drop', event => { event.preventDefault(); reorderExpenseType(event.dataTransfer.getData('text/plain'), tab.dataset.expenseTab); });
   });
   document.querySelectorAll('.file-chip').forEach(chip => {
-    chip.addEventListener('mouseenter', () => scheduleAttachmentHover(chip));
-    chip.addEventListener('mouseleave', hideAttachmentHover);
+    const track = event => {
+      if (hoverChip === chip) moveAttachmentHover(event);
+      else scheduleAttachmentHover(chip, event);
+    };
+    chip.addEventListener('pointerenter', track);
+    chip.addEventListener('pointermove', track);
+    chip.addEventListener('pointerleave', hideAttachmentHover);
+    chip.addEventListener('pointerdown', hideAttachmentHover);
+  });
+  document.querySelectorAll('[data-cover-thumbnail]').forEach(async button => {
+    const file = claim.covers.find(item => item.id === button.dataset.fileId);
+    try {
+      const data = await API.readAttachment(file.storedName);
+      const image = document.createElement('img');
+      image.alt = '';
+      image.src = data.previewDataUrl || await renderImageData(new Uint8Array(data.data), data.mime);
+      if (button.isConnected) button.querySelector('.ui-icon')?.replaceWith(image);
+    } catch { /* Full preview reports the attachment error when opened. */ }
   });
   // Keep file pickers responsive even when a native button swallows the
   // delegated body click in Electron/Windows.
   document.querySelectorAll('[data-action="import-ledger"]').forEach(button => button.addEventListener('click', event => {
-    event.stopPropagation(); importIntoLedger();
+    event.stopPropagation(); importIntoLedger(button);
   }));
   document.querySelectorAll('[data-action="upload-expense"]').forEach(button => button.addEventListener('click', event => {
     event.stopPropagation(); importIntoExpense(button.dataset.expenseId, 'invoice');
@@ -819,48 +1158,143 @@ function bindClaimViewEvents() {
   document.querySelectorAll('[data-action="upload-cover"]').forEach(button => button.addEventListener('click', event => {
     event.stopPropagation(); importCover();
   }));
+  bindTableResizers();
+}
+
+function bindTableResizers() {
+  document.querySelectorAll('.data-table[data-table-key]').forEach(table => {
+    const columns = [...table.querySelectorAll('colgroup col')];
+    table.querySelectorAll('[data-column-resizer]').forEach(handle => {
+      handle.addEventListener('pointerdown', event => {
+        event.preventDefault(); event.stopPropagation();
+        const columnId = handle.dataset.columnResizer;
+        const index = columns.findIndex(column => column.dataset.colId === columnId);
+        if (index < 0) return;
+        const startX = event.clientX;
+        const firstWidth = columns[index].getBoundingClientRect().width;
+        let next = columns[index + 1];
+        if (next?.dataset.colId === 'operations') next = null;
+        if (!next) return;
+        const nextWidth = next?.getBoundingClientRect().width || 0;
+        const tableKey = table.dataset.tableKey;
+        const move = moveEvent => {
+          const delta = moveEvent.clientX - startX;
+          const minimum = id => table.classList.contains('ledger-table') ? LEDGER_MINIMUMS[id] : (id === 'sequence' ? 44 : 56);
+          const maxWidth = next ? firstWidth + nextWidth - minimum(next.dataset.colId) : Infinity;
+          const width = Math.min(maxWidth, Math.max(minimum(columnId), firstWidth + delta));
+          const applied = width - firstWidth;
+          columns[index].style.width = `${width}px`;
+          if (next) next.style.width = `${nextWidth - applied}px`;
+        };
+        const finish = () => {
+          window.removeEventListener('pointermove', move);
+          window.removeEventListener('pointerup', finish);
+          window.removeEventListener('pointercancel', finish);
+          document.body.classList.remove('resizing-column');
+          state.tableWidths[tableKey] = state.tableWidths[tableKey] || {};
+          state.tableWidths[tableKey][columnId] = Number.parseFloat(columns[index].style.width) || firstWidth;
+          if (next?.dataset.colId) state.tableWidths[tableKey][next.dataset.colId] = Number.parseFloat(next.style.width) || nextWidth;
+          persistTableWidths(tableKey);
+        };
+        document.body.classList.add('resizing-column');
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', finish, { once: true });
+        window.addEventListener('pointercancel', finish, { once: true });
+      });
+    });
+  });
 }
 
 async function handleClick(event) {
   const actionElement = event.target.closest('[data-action]');
   if (actionElement) {
     const action = actionElement.dataset.action;
+    if (action === 'open-utility') { openUtility(actionElement.dataset.tool, actionElement); return; }
     if (action === 'open-record') {
-      if (event.target.matches('[data-action="check-record"]') || event.target.closest('.record-status')) return;
+      if (event.target.matches('[data-action="check-record"]') || event.target.closest('[data-action="record-status-menu"]')) return;
       selectRecord(actionElement.dataset.id); return;
     }
     if (action === 'check-record') {
       event.stopPropagation();
       const id = actionElement.dataset.id;
       actionElement.checked ? state.checked.add(id) : state.checked.delete(id);
+      updateRecordBatchActions();
       return;
+    }
+    if (action === 'toggle-record-group') {
+      state.recordGroups[actionElement.dataset.status] = state.recordGroups[actionElement.dataset.status] === false;
+      renderSidebar(); return;
+    }
+    if (action === 'record-status-menu') {
+      event.stopPropagation();
+      const rect = actionElement.getBoundingClientRect();
+      openRecordStatusMenu(actionElement.dataset.id, rect.left, rect.bottom + 4); return;
     }
     if (action === 'new-claim') return createClaim(state.kindFilter);
     if (action === 'record-new') return state.allRecords || !state.kindFilter ? openKindPicker() : createClaim(state.kindFilter);
     if (action === 'create-kind') return createClaim(actionElement.dataset.kind);
     if (action === 'close-modal') return closeModal();
-    if (action === 'toggle-records') { state.recordsCollapsed = !state.recordsCollapsed; renderAll(); return; }
+    if (action === 'retry-claim-save') { queueSave({ sidebar: true, main: true }); return; }
+    if (action === 'add-meal-rate') {
+      const claim = getClaim();
+      if (claim?.kind === '餐补' && !claim.expenses.length) {
+        claim.expenses.push(C.makeExpense('餐补', state.settings.mealPrice, claim.travelerNames[0] || null));
+        queueSave({ sidebar: true, main: true });
+        renderClaim();
+      }
+      return;
+    }
+    if (action === 'toggle-records') { toggleRecordsPanel(); return; }
+    if (action === 'expense-file-actions') { openExpenseFileActions(actionElement); return; }
     if (action === 'toggle-expense-batch') { state.expenseBatch = !state.expenseBatch; state.checkedExpenses.clear(); renderClaim(); return; }
-    if (action === 'check-expense') { event.stopPropagation(); actionElement.checked ? state.checkedExpenses.add(actionElement.dataset.expenseId) : state.checkedExpenses.delete(actionElement.dataset.expenseId); return; }
+    if (action === 'check-expense') {
+      event.stopPropagation();
+      actionElement.checked ? state.checkedExpenses.add(actionElement.dataset.expenseId) : state.checkedExpenses.delete(actionElement.dataset.expenseId);
+      updateBatchActions();
+      return;
+    }
     if (action === 'select-all-expenses') {
-      const claim = getClaim(), ids = claim?.expenses.filter(expense => expense.kind === state.selectedExpenseType).map(expense => expense.id) || [];
-      if (state.checkedExpenses.size === ids.length) state.checkedExpenses.clear(); else ids.forEach(id => state.checkedExpenses.add(id));
+      const claim = getClaim();
+      if (!claim) return;
+      const items = sortedExpenseItems(claim, state.selectedExpenseType);
+      const page = pageData(`expense.${claim.id}.${state.selectedExpenseType}`, items.length);
+      const visible = items.slice(page.offset, page.offset + page.size);
+      const allSelected = visible.length > 0 && visible.every(expense => state.checkedExpenses.has(expense.id));
+      if (allSelected) visible.forEach(expense => state.checkedExpenses.delete(expense.id));
+      else visible.forEach(expense => state.checkedExpenses.add(expense.id));
       renderClaim(); return;
     }
     if (action === 'delete-checked-expenses') { return deleteCheckedExpenses(); }
     if (action === 'assign-checked-expenses') { return assignCheckedExpenses(); }
     if (action === 'toggle-ledger-batch') { state.ledgerBatch = !state.ledgerBatch; state.checkedLedger.clear(); renderClaim(); return; }
-    if (action === 'check-ledger') { event.stopPropagation(); actionElement.checked ? state.checkedLedger.add(actionElement.dataset.ledgerId) : state.checkedLedger.delete(actionElement.dataset.ledgerId); return; }
+    if (action === 'check-ledger') {
+      event.stopPropagation();
+      actionElement.checked ? state.checkedLedger.add(actionElement.dataset.ledgerId) : state.checkedLedger.delete(actionElement.dataset.ledgerId);
+      updateBatchActions();
+      return;
+    }
     if (action === 'select-all-ledger') {
-      const ids = C.ledgerRows(getClaim()).map(row => row.id);
-      if (state.checkedLedger.size === ids.length) state.checkedLedger.clear(); else ids.forEach(id => state.checkedLedger.add(id));
+      const claim = getClaim();
+      if (!claim) return;
+      const rows = sortedLedgerRows(claim);
+      const page = pageData(`ledger.${claim.id}`, rows.length);
+      const visible = rows.slice(page.offset, page.offset + page.size);
+      const allSelected = visible.length > 0 && visible.every(row => state.checkedLedger.has(row.id));
+      if (allSelected) visible.forEach(row => state.checkedLedger.delete(row.id));
+      else visible.forEach(row => state.checkedLedger.add(row.id));
       renderClaim(); return;
     }
     if (action === 'delete-checked-ledger') { return deleteCheckedLedger(); }
     if (action === 'assign-checked-ledger') { return assignCheckedLedger(); }
     if (action === 'toggle-batch') { state.batch = !state.batch; state.checked.clear(); renderSidebar(); return; }
     if (action === 'delete-checked') return deleteChecked();
-    if (action === 'select-all') return;
+    if (action === 'select-all') {
+      const visible = filteredRecords().filter(claim => state.recordGroups[claim.savedStatus]);
+      if (visible.length === state.checked.size) state.checked.clear();
+      else state.checked = new Set(visible.map(claim => claim.id));
+      renderSidebar();
+      return;
+    }
     if (action === 'show-all-trip') { showRecords(); return; }
     if (action === 'settings') { showSettings(); return; }
     if (action === 'github') { API.openExternal('https://github.com/SherlockerSun/Reimbur'); return; }
@@ -873,9 +1307,10 @@ async function handleClick(event) {
     }
     if (action === 'calendar-today') { state.calendarMonth = new Date(); renderClaim(); return; }
     if (action === 'remove-traveler') { removeTraveler(actionElement.dataset.name); return; }
-    if (action === 'add-expense') { addTripExpenses(); return; }
-    if (action === 'import-trip') { return importTripBatch(); }
-    if (action === 'import-ledger') { return importIntoLedger(); }
+    if (action === 'add-expense') { openExpenseKindMenu(actionElement); return; }
+    if (action === 'add-another-expense') { addTripExpenses(); return; }
+    if (action === 'expense-dates') { openExpenseDates(actionElement.dataset.expenseId); return; }
+    if (action === 'import-ledger') { return importIntoLedger(actionElement); }
     if (action === 'upload-expense') { return importIntoExpense(actionElement.dataset.expenseId, 'invoice'); }
     if (action === 'upload-itinerary') { return importIntoExpense(actionElement.dataset.expenseId, 'itinerary'); }
     if (action === 'preview-file') { return previewFile(actionElement.dataset.scope, actionElement.dataset.expenseId, actionElement.dataset.fileId); }
@@ -892,15 +1327,31 @@ async function handleClick(event) {
     if (action === 'copy-preview') { if (previewState) { try { await API.copyAttachmentFile(previewState.entries[previewState.index].file.storedName); showToast('附件已复制，可直接粘贴'); } catch (error) { showError(error); } } return; }
     if (action === 'person-tab') { state.personTab = actionElement.dataset.person; renderClaim(); return; }
     if (action === 'ledger-sort') { return toggleLedgerSort(actionElement.dataset.column); }
+    if (action === 'expense-sort') {
+      const kind = actionElement.dataset.expenseKind, column = actionElement.dataset.column;
+      const current = state.expenseSort[kind];
+      state.expenseSort[kind] = current?.column !== column ? { column, ascending: true } : current.ascending ? { column, ascending: false } : { column: '', ascending: null };
+      const page = state.pagination[`expense.${getClaim()?.id}.${kind}`];
+      if (page) page.page = 1;
+      renderClaim(); return;
+    }
     if (action === 'export-ledger') { return exportLedger(); }
     if (action === 'export-invoices') { return exportInvoices(getClaim()); }
     if (action === 'export-print') { return exportPrint(getClaim()); }
     if (action === 'export-all-invoices') { return exportInvoicesAll(); }
     if (action === 'print-all') { return exportPrintAll(); }
-    if (action === 'copy-summary') { API.copyText(actionElement.dataset.text || ''); showToast('报销清单已复制'); return; }
+    if (action === 'copy-summary') {
+      try {
+        await API.copyText(actionElement.dataset.text || '');
+        if (actionElement.classList.contains('summary-copy')) actionElement.innerHTML = iconLabel('check', '已复制');
+        else showToast('报销清单已复制');
+      } catch (error) { showError(error); }
+      return;
+    }
     if (action === 'download-preview') { downloadPreview(); return; }
     if (action === 'preview-previous') { navigatePreview(-1); return; }
     if (action === 'preview-next') { navigatePreview(1); return; }
+    if (action === 'preview-page') { navigatePreviewPage(Number(actionElement.dataset.direction)); return; }
     if (action === 'page-prev' || action === 'page-next') {
       const key = actionElement.dataset.pageKey;
       const page = state.pagination[key] || (state.pagination[key] = { page: 1, size: 5 });
@@ -912,16 +1363,99 @@ async function handleClick(event) {
   if (nav) {
     if (nav.dataset.view === 'home') showHome();
     if (nav.dataset.view === 'records') showRecords();
+    if (nav.dataset.view === 'utilities') {
+      state.batch = false;
+      state.checked.clear();
+      state.view = 'utilities';
+      renderAll();
+    }
     if (nav.dataset.kind) showKind(nav.dataset.kind);
     return;
   }
   if (event.target.closest('#settings-button')) { showSettings(); return; }
-  if (event.target.closest('#collapse-button')) { state.menuCollapsed = !state.menuCollapsed; renderAll(); return; }
-  if (event.target.closest('#records-toggle')) { state.recordsCollapsed = !state.recordsCollapsed; renderAll(); return; }
-  if (event.target.closest('#records-reopen')) { state.recordsCollapsed = false; renderAll(); return; }
+  if (event.target.closest('#collapse-button')) {
+    state.menuCollapsed = !state.menuCollapsed;
+    state.settings.menuCollapsed = state.menuCollapsed;
+    saveSettings();
+    renderAll();
+    return;
+  }
+  if (event.target.closest('#records-panel-toggle')) { toggleRecordsPanel(); return; }
   if (event.target.closest('#batch-toggle')) { state.batch = !state.batch; state.checked.clear(); renderSidebar(); return; }
   const tab = event.target.closest('[data-expense-tab]');
   if (tab) { state.selectedExpenseType = tab.dataset.expenseTab; renderClaim(); }
+}
+
+function toggleRecordsPanel() {
+  state.recordsCollapsed = !state.recordsCollapsed;
+  state.batch = false;
+  state.checked.clear();
+  renderSidebar();
+}
+
+function openExpenseFileActions(button) {
+  const claim = getClaim();
+  const expense = claim?.expenses.find(item => item.id === button.dataset.expenseId);
+  if (!claim || !expense) return;
+  closeContextMenu();
+  const invoice = (expense.invoices || [])[0];
+  const itinerary = expense.kind === '打车' ? (expense.itineraries || [])[0] : null;
+  contextMenu = document.createElement('div');
+  contextMenu.className = 'context-menu expense-file-menu';
+  contextMenu.innerHTML = `
+    <button data-file-context="upload-invoice">上传发票</button>
+    ${expense.kind === '打车' ? '<button data-file-context="upload-itinerary">上传行程单</button>' : ''}
+    ${invoice || itinerary ? '<div class="context-separator" role="separator"></div>' : ''}
+    ${invoice ? '<button class="danger" data-file-context="remove-invoice">移除发票</button>' : ''}
+    ${itinerary ? '<button class="danger" data-file-context="remove-itinerary">移除行程单</button>' : ''}`;
+  contextMenu.addEventListener('click', async event => {
+    const item = event.target.closest('[data-file-context]');
+    if (!item) return;
+    const action = item.dataset.fileContext;
+    closeContextMenu();
+    try {
+      if (action === 'upload-invoice') await importIntoExpense(expense.id, 'invoice');
+      if (action === 'upload-itinerary') await importIntoExpense(expense.id, 'itinerary');
+      if (action === 'remove-invoice') await removeExpenseAttachment(expense.id, 'invoices');
+      if (action === 'remove-itinerary') await removeExpenseAttachment(expense.id, 'itineraries');
+    } catch (error) { showError(error); }
+  });
+  document.body.appendChild(contextMenu);
+  const rect = button.getBoundingClientRect();
+  positionContextMenu({ clientX: rect.right - 176, clientY: rect.bottom + 5 });
+}
+
+async function removeExpenseAttachment(expenseId, property) {
+  const claim = getClaim();
+  await editClaimAttachments(claim, updated => {
+    const expense = updated.expenses.find(item => item.id === expenseId);
+    const file = expense?.[property]?.shift();
+    if (!file) return [];
+    if (property === 'invoices' && (expense.invoiceTotalLinked || expense.invoices.length)) C.synchronizeInvoiceTotal(expense);
+    return [file];
+  });
+}
+
+async function editClaimAttachments(claim, edit) {
+  if (!claim || state.busy) return;
+  state.busy = true;
+  updateClaimHeader(claim);
+  try {
+    await flushClaimSave(claim.id);
+    const updated = C.clone(claim);
+    const discarded = await edit(updated);
+    C.normalize(updated);
+    const saved = await API.saveClaim(updated);
+    Object.assign(claim, saved);
+    await discardAttachments(discarded || []);
+    return true;
+  } catch (error) {
+    showError(error);
+    return false;
+  } finally {
+    state.busy = false;
+    renderAll();
+  }
 }
 
 function handleInput(event) {
@@ -930,13 +1464,47 @@ function handleInput(event) {
   if (element.dataset.field === 'title') {
     const claim = getClaim(); if (!claim) return;
     claim.title = element.value;
-    const record = document.querySelector(`.record-item[data-id="${CSS.escape(claim.id)}"] .record-title`); if (record) record.textContent = claim.title;
+    const record = document.querySelector(`.record-item[data-id="${CSS.escape(claim.id)}"] .record-title`); if (record) record.textContent = claim.title.trim() || '未命名报销';
     queueSave();
   }
 }
 
 function handleChange(event) {
   const element = event.target;
+  if (element.hasAttribute?.('data-file-name')) {
+    const found = findAttachmentByDOM(element);
+    if (!found) return;
+    const ext = found.file.name.match(/\.[^.]+$/)?.[0] || '';
+    const stem = element.value.trim();
+    if (!stem) {
+      element.value = ext ? found.file.name.slice(0, -ext.length) : found.file.name;
+      showToast('文件名不能为空', true);
+      return;
+    }
+    setAttachmentName(found, stem, ext);
+    element.value = ext ? found.file.name.slice(0, -ext.length) : found.file.name;
+    return;
+  }
+  if (element.dataset.calendarQuick !== undefined) {
+    const claim = getClaim();
+    if (claim && element.value) {
+      const first = new Date(state.calendarMonth.getFullYear(), state.calendarMonth.getMonth(), 1);
+      const days = [];
+      const cursor = new Date(first);
+      while (cursor.getMonth() === first.getMonth()) {
+        const key = C.dayKey(cursor);
+        if (element.value !== 'workdays' || ![0, 6].includes(cursor.getDay())) days.push(key);
+        cursor.setDate(cursor.getDate() + 1);
+      }
+      const existing = new Set(claim.dates || []);
+      if (element.value === 'clear') existing.clear();
+      else days.forEach(day => existing.add(day));
+      claim.dates = [...existing].sort();
+      queueSave({ sidebar: true, main: true });
+    }
+    element.value = '';
+    return;
+  }
   if (element.dataset.recordStatus) {
     const claim = state.claims.find(item => item.id === element.dataset.recordStatus);
     if (!claim) return;
@@ -950,6 +1518,14 @@ function handleChange(event) {
     const page = state.pagination[element.dataset.pageSizeKey] || (state.pagination[element.dataset.pageSizeKey] = { page: 1, size: 5 });
     page.size = value; page.page = 1; renderClaim(); return;
   }
+  if (element.dataset.moneyField) {
+    const claim = getClaim();
+    const cents = C.parseCents(element.value);
+    if (!claim) return;
+    if (cents == null) { showToast('请输入有效金额', true); element.value = C.inputMoney(claim[element.dataset.moneyField] || 0); return; }
+    claim[element.dataset.moneyField] = cents;
+    queueSave({ sidebar: true, main: true }); return;
+  }
   if (element.matches('[data-action="select-all"]')) return;
   if (element.dataset.field) {
     const claim = getClaim(); if (!claim) return;
@@ -957,14 +1533,31 @@ function handleChange(event) {
     queueSave({ sidebar: true, main: true }); return;
   }
   if (element.dataset.setting) {
-    const value = element.dataset.setting === 'caption' ? element.value.slice(0, 14) : element.value;
-    state.settings[element.dataset.setting] = value; element.value = value; saveSettings(); renderSidebar(); return;
+    const value = element.type === 'checkbox'
+      ? Boolean(element.checked)
+      : (element.dataset.setting === 'caption' ? element.value.slice(0, 14) : element.value);
+    state.settings[element.dataset.setting] = value;
+    if (element.type !== 'checkbox') element.value = value;
+    saveSettings();
+    renderSidebar();
+    return;
   }
   if (element.dataset.expenseId && element.dataset.property) {
     const claim = getClaim(), expense = claim?.expenses.find(item => item.id === element.dataset.expenseId); if (!expense) return;
-    if (element.dataset.property === 'arrivalTime' && !element.value) expense.arrivalTime = expense.departureTime || '';
-    else expense[element.dataset.property] = element.value;
+    const property = element.dataset.property;
+    expense[property] = property === 'arrivalTime' && element.value === expense.departureTime ? '' : element.value;
+    if (['origin', 'destination'].includes(property)) {
+      expense[property] = element.value.trim();
+      expense[`${property}IsCustom`] = Boolean(expense[property] && !TRIP_CITIES.includes(expense[property]));
+    }
+    if (property === 'departureTime') {
+      expense.dates = element.value ? [element.value] : null;
+      if (expense.arrivalTime === element.value) expense.arrivalTime = '';
+    }
     if (element.dataset.property === 'date') expense.dates = element.value ? [element.value] : null;
+    if (element.dataset.property === 'claimant') {
+      for (const entry of claim.invoiceLedgerEntries || []) if (entry.expenseID === expense.id) entry.claimant = element.value;
+    }
     queueSave({ main: true }); return;
   }
   if (element.dataset.expenseMoney) {
@@ -973,7 +1566,7 @@ function handleChange(event) {
     if (cents == null) { showToast('请输入有效金额', true); element.value = C.inputMoney(expense[element.dataset.property] || 0); return; }
     expense[element.dataset.property] = cents;
     if (element.dataset.property === 'totalAmount') { expense.totalAmount = cents; expense.invoiceTotalLinked = false; }
-    queueSave({ main: true }); return;
+    queueSave({ sidebar: true, main: true }); return;
   }
   if (element.dataset.invoiceId && element.dataset.invoiceProperty) {
     const found = findInvoice(element.dataset.invoiceId);
@@ -985,9 +1578,8 @@ function handleChange(event) {
     if (!found) return;
     if (cents == null) { showToast('请输入有效金额', true); element.value = C.inputMoney(found.invoice.amount); return; }
     found.invoice.amount = cents;
-    if (['火车', '飞机', '打车'].includes(found.expense.kind)) { found.expense.unitPrice = cents; found.expense.totalAmount = cents; }
-    if (found.expense.kind === '住宿') found.expense.totalAmount = cents;
-    queueSave({ main: true }); return;
+    C.synchronizeInvoiceTotal(found.expense);
+    queueSave({ sidebar: true, main: true }); return;
   }
   if (element.dataset.ledgerId && element.dataset.ledgerProperty) {
     const claim = getClaim(), entry = claim?.invoiceLedgerEntries?.find(item => item.id === element.dataset.ledgerId); if (!entry) return;
@@ -999,15 +1591,25 @@ function handleChange(event) {
     if (cents == null) { showToast('请输入有效金额', true); element.value = C.inputMoney(entry.reimbursementAmount); return; }
     entry.reimbursementAmount = cents; queueSave({ main: true }); return;
   }
-  if (element.id === 'select-all') {
-    const records = filteredRecords();
-    if (element.checked) records.forEach(record => state.checked.add(record.id)); else state.checked.clear();
-    renderSidebar();
-  }
 }
 
 function handleKeydown(event) {
+  if (event.target.closest('#close-confirmation')) return;
+  if (previewState && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
+    event.preventDefault();
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') navigatePreviewPage(event.key === 'ArrowUp' ? -1 : 1);
+    else navigatePreview(event.key === 'ArrowLeft' ? -1 : 1);
+    return;
+  }
+  if (event.target.hasAttribute?.('data-file-name') && !event.isComposing && ['Enter', 'Escape'].includes(event.key)) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === 'Escape') event.target.value = event.target.defaultValue;
+    event.target.blur();
+    return;
+  }
   if (event.target.matches('.record-item') && (event.key === 'Enter' || event.key === ' ')) {
+    event.preventDefault();
     event.target.click();
   }
   if (event.target.id === 'traveler-input' && event.key === 'Enter') {
@@ -1015,23 +1617,126 @@ function handleKeydown(event) {
   }
 }
 
+function openRecordStatusMenu(id, x, y) {
+  const claim = state.claims.find(item => item.id === id);
+  if (!claim) return;
+  closeContextMenu();
+  contextMenu = document.createElement('div');
+  contextMenu.className = 'context-menu status-menu';
+  contextMenu.innerHTML = C.STATUSES.map(status => `<button data-status-value="${attr(status)}" class="${claim.savedStatus === status ? 'selected' : ''}"><span class="status-menu-dot" data-menu-status="${attr(status)}"></span>${status}${claim.savedStatus === status ? '<span class="status-menu-check">✓</span>' : ''}</button>`).join('');
+  contextMenu.addEventListener('click', async event => {
+    const item = event.target.closest('[data-status-value]');
+    if (!item) return;
+    claim.savedStatus = item.dataset.statusValue;
+    C.normalize(claim);
+    await API.saveClaim(claim);
+    closeContextMenu(); renderAll();
+  });
+  document.body.appendChild(contextMenu);
+  positionContextMenu({ clientX: x, clientY: y });
+}
+
+function activateClaimForContext(id) {
+  const claim = state.claims.find(item => item.id === id);
+  if (!claim) return null;
+  state.selectedId = id;
+  state.view = 'claim';
+  state.kindFilter = state.allRecords ? null : claim.kind;
+  state.selectedExpenseType = claim.kind === '出差' ? (state.selectedExpenseType || '出差补助') : claim.kind === '餐补' ? '餐补' : '补助';
+  const date = C.claimPeriodDate(claim);
+  state.calendarMonth = new Date(`${date}T12:00:00`);
+  return claim;
+}
+
 function handleContextMenu(event) {
   const record = event.target.closest('.record-item');
-  const file = event.target.closest('[data-action="preview-file"]');
+  const file = event.target.closest('[data-action="preview-file"], [data-file-name]') ||
+    event.target.closest('.trip-file-cell')?.querySelector('[data-action="preview-file"]');
+  if (event.target.closest('#ledger-card .card-header h2')) {
+    event.preventDefault();
+    closeContextMenu();
+    contextMenu = document.createElement('div');
+    contextMenu.className = 'context-menu';
+    contextMenu.innerHTML = '<button>导出报销清单（XLSX）</button>';
+    contextMenu.addEventListener('click', () => { closeContextMenu(); exportLedger(); });
+    document.body.appendChild(contextMenu);
+    positionContextMenu(event);
+    return;
+  }
+  const tripTable = event.target.closest('table[data-table-key]');
+  if (!record && !file && tripTable) {
+    event.preventDefault();
+    closeContextMenu();
+    contextMenu = document.createElement('div');
+    contextMenu.className = 'context-menu';
+    contextMenu.innerHTML = '<button>恢复默认列宽</button>';
+    contextMenu.addEventListener('click', () => {
+      const key = tripTable.dataset.tableKey;
+      delete state.tableWidths[key];
+      persistTableWidths(key);
+      tripTable.closest('.table-shell').scrollLeft = 0;
+      closeContextMenu();
+      renderClaim();
+    });
+    document.body.appendChild(contextMenu);
+    positionContextMenu(event);
+    return;
+  }
   if (!record && !file) return;
   event.preventDefault(); closeContextMenu();
   if (record) {
     const id = record.dataset.id, claim = state.claims.find(item => item.id === id);
-    contextMenu = document.createElement('div'); contextMenu.className = 'context-menu';
-    contextMenu.innerHTML = `<button data-context="open">打开</button><button data-context="rename">重命名</button><button data-context="preview">预览清单</button><button data-context="copy">复制清单</button>${C.STATUSES.map(status => `<button data-context="status" data-value="${status}">状态：${status}</button>`).join('')}<button class="danger" data-context="delete">删除</button>`;
+    if (!claim) return;
+    const hasInvoices = C.invoiceCount(claim) > 0;
+    contextMenu = document.createElement('div');
+    contextMenu.className = 'context-menu record-context-menu';
+    contextMenu.innerHTML = `
+      <button data-context="preview-summary">${iconLabel('eye', '预览清单')}</button>
+      <button data-context="preview-form">${iconLabel('fileText', '预览报销单')}</button>
+      <button data-context="import-invoices" ${state.busy ? 'disabled' : ''}>${iconLabel('download', '导入发票')}</button>
+      <button data-context="export-invoices" ${hasInvoices ? '' : 'disabled title="当前记录没有发票"'}>${iconLabel('folder', '导出发票')}</button>
+      <button data-context="print-invoices" ${hasInvoices ? '' : 'disabled title="当前记录没有发票"'}>${iconLabel('printer', '打印发票')}</button>
+      <div class="context-menu-submenu">
+        <button data-context="toggle-status" aria-haspopup="menu">${iconLabel('check', '切换状态')}<span class="context-menu-chevron">${uiIcon('chevronRight')}</span></button>
+        <div class="context-submenu" role="menu">
+          ${C.STATUSES.map(status => `<button data-context="status" data-value="${attr(status)}" class="${claim.savedStatus === status ? 'selected' : ''}" role="menuitem"><span class="status-menu-dot" data-menu-status="${attr(status)}"></span><span>${status}</span>${claim.savedStatus === status ? '<span class="status-menu-check">✓</span>' : ''}</button>`).join('')}
+        </div>
+      </div>
+      <button data-context="rename">${iconLabel('fileText', '重命名')}</button>
+      <button class="danger" data-context="delete">${iconLabel('trash', '删除记录')}</button>`;
     contextMenu.addEventListener('click', async click => {
       const item = click.target.closest('button'); if (!item) return;
       const action = item.dataset.context;
-      if (action === 'open') { closeContextMenu(); document.querySelector(`.record-item[data-id="${CSS.escape(id)}"]`)?.click(); }
-      if (action === 'rename') { closeContextMenu(); renameRecord(id); }
-      if (action === 'preview') { closeContextMenu(); state.selectedId = id; openSummaryModal(); }
-      if (action === 'copy') { closeContextMenu(); API.copyText(C.summaryText(claim)); showToast('报销清单已复制'); }
-      if (action === 'status') { claim.savedStatus = item.dataset.value; C.normalize(claim); await API.saveClaim(claim); closeContextMenu(); renderAll(); }
+      if (action === 'toggle-status') {
+        contextMenu.classList.toggle('status-open');
+        item.setAttribute('aria-expanded', contextMenu.classList.contains('status-open') ? 'true' : 'false');
+        return;
+      }
+      if (item.disabled) return;
+      const current = state.claims.find(candidate => candidate.id === id);
+      if (!current) { closeContextMenu(); return; }
+      if (action === 'preview-summary') {
+        activateClaimForContext(id); closeContextMenu(); openSummaryModal(); return;
+      }
+      if (action === 'preview-form') {
+        activateClaimForContext(id); closeContextMenu(); openFormPreview(); return;
+      }
+      if (action === 'import-invoices') {
+        closeContextMenu();
+        selectRecord(id);
+        const trigger = document.querySelector(`.record-item[data-id="${CSS.escape(id)}"]`);
+        importIntoLedger(trigger);
+        return;
+      }
+      if (action === 'export-invoices') { closeContextMenu(); await exportInvoices(current); return; }
+      if (action === 'print-invoices') { closeContextMenu(); await exportPrint(current); return; }
+      if (action === 'status') {
+        current.savedStatus = item.dataset.value;
+        C.normalize(current);
+        await API.saveClaim(current);
+        closeContextMenu(); renderAll(); return;
+      }
+      if (action === 'rename') { closeContextMenu(); await renameRecord(id); return; }
       if (action === 'delete') { closeContextMenu(); await deleteIds([id]); }
     });
     document.body.appendChild(contextMenu); positionContextMenu(event);
@@ -1063,47 +1768,177 @@ function commitTravelerInput() {
   if (!input || !claim) return;
   const names = input.value.split(/[，,、\s]+/).map(value => value.trim()).filter(Boolean);
   if (!names.length) return;
-  claim.travelerNames = C.uniqueNames([...(claim.travelerNames || []), ...names]);
-  claim.travelers = claim.travelerNames.length;
-  syncPeople(claim);
+  const combined = C.uniqueNames([...(claim.travelerNames || []), ...names]);
   input.value = '';
-  queueSave(); renderClaim();
+  if (combined.length === claim.travelerNames.length) return showToast('姓名不能为空或与其他报销人重复', true);
+  if (claim.kind === '出差') {
+    C.setTripTravelers(claim, combined, state.settings.subsidyPrice);
+  } else {
+    claim.travelerNames = combined;
+    claim.travelers = combined.length;
+    for (const expense of claim.expenses) expense.claimant ||= combined[0];
+  }
+  queueSave({ sidebar: true });
+  renderClaim();
 }
+
+function editTravelerTag(label) {
+  const claim = getClaim(), oldName = label.dataset.editTraveler;
+  if (!claim || !claim.travelerNames.includes(oldName) || !label.isConnected) return;
+  const input = document.createElement('input');
+  input.className = 'traveler-rename';
+  input.placeholder = '修改姓名';
+  input.value = oldName;
+  input.setAttribute('aria-label', '修改报销人姓名');
+  label.replaceWith(input);
+  let finished = false;
+  const finish = commit => {
+    if (finished) return;
+    finished = true;
+    const name = input.value.trim();
+    input.replaceWith(label);
+    if (!commit || name === oldName) return;
+    if (!name || claim.travelerNames.includes(name)) return showToast('姓名不能为空或与其他报销人重复', true);
+    claim.travelerNames = claim.travelerNames.map(person => person === oldName ? name : person);
+    const expenses = claim.expenses.filter(expense => expense.claimant === oldName);
+    const renamedRows = claim.invoiceLedgerEntries.filter(entry => entry.claimant === oldName);
+    if (claim.kind === '出差') {
+      assignExpenseClaimants(claim, expenses.map(expense => expense.id), name, oldName);
+      for (const entry of renamedRows) entry.claimant = name;
+    } else {
+      assignLedgerClaimants(claim, renamedRows, name);
+      for (const expense of expenses) expense.claimant = name;
+    }
+    queueSave({ sidebar: true });
+    renderClaim();
+  };
+  input.addEventListener('blur', () => finish(true));
+  input.addEventListener('keydown', event => {
+    if (event.isComposing || !['Enter', 'Escape'].includes(event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    finish(event.key === 'Enter');
+  });
+  input.focus();
+  input.select();
+}
+
 function removeTraveler(name) {
   const claim = getClaim(); if (!claim) return;
+  if (claim.kind === '出差') {
+    C.setTripTravelers(claim, claim.travelerNames.filter(person => person !== name), state.settings.subsidyPrice);
+    queueSave({ sidebar: true });
+    renderClaim();
+    return;
+  }
   claim.travelerNames = (claim.travelerNames || []).filter(value => value !== name);
   claim.travelers = claim.travelerNames.length;
-  claim.expenses = claim.expenses.filter(expense => !(expense.kind === '出差补助' && expense.claimant === name));
-  for (const expense of claim.expenses) if (expense.claimant === name) expense.claimant = claim.travelerNames[0] || null;
-  syncPeople(claim); queueSave(); renderClaim();
+  const replacement = claim.travelerNames[0] || null;
+  for (const expense of claim.expenses) if (expense.claimant === name) expense.claimant = replacement;
+  assignLedgerClaimants(claim, claim.invoiceLedgerEntries.filter(entry => entry.claimant === name), replacement);
+  queueSave({ sidebar: true });
+  renderClaim();
 }
 
-function syncPeople(claim) {
-  const names = claim.travelerNames || [];
-  if (!names.length) return;
-  for (const expense of claim.expenses) {
-    if (expense.claimant === null || expense.claimant === undefined) expense.claimant = names[0];
-  }
-  const subsidies = claim.expenses.filter(expense => expense.kind === '出差补助');
-  const template = subsidies[0];
-  if (template) for (const name of names) {
-    if (!subsidies.some(expense => expense.claimant === name)) {
-      const row = C.makeExpense('出差补助', template.unitPrice, name); row.dates = template.dates; row.note = template.note; claim.expenses.push(row);
-    }
-  }
+function openExpenseKindMenu(button) {
+  closeContextMenu();
+  contextMenu = document.createElement('div');
+  contextMenu.className = 'context-menu';
+  const option = kind => `<button data-add-expense-kind="${kind}">${iconLabel(EXPENSE_ICONS[kind], kind)}</button>`;
+  contextMenu.innerHTML = option('出差补助') + '<div class="context-menu-label">交通</div>' +
+    ['火车', '飞机', '打车'].map(option).join('') + '<div class="context-separator"></div>' + option('住宿');
+  contextMenu.addEventListener('click', event => {
+    const kind = event.target.closest('[data-add-expense-kind]')?.dataset.addExpenseKind;
+    if (!kind) return;
+    closeContextMenu();
+    addTripExpenses(kind);
+  });
+  document.body.appendChild(contextMenu);
+  const rect = button.getBoundingClientRect();
+  positionContextMenu({ clientX: rect.left, clientY: rect.bottom + 4 });
 }
 
-function addTripExpenses() {
+function addTripExpenses(kind = state.selectedExpenseType) {
   const claim = getClaim(); if (!claim) return;
-  const kind = state.selectedExpenseType;
+  state.selectedExpenseType = kind;
   if (kind === '出差补助') {
     const names = claim.travelerNames?.length ? claim.travelerNames : [null];
     const price = C.parseCents(state.settings.subsidyPrice) ?? 0;
-    names.forEach(name => claim.expenses.push(C.makeExpense(kind, price, name)));
+    const groupId = C.uuid();
+    names.forEach(name => {
+      const expense = C.makeExpense(kind, price, name);
+      expense.subsidyGroupID = groupId;
+      claim.expenses.push(expense);
+    });
   } else {
     claim.expenses.push(C.makeExpense(kind, '0', claim.travelerNames?.[0] || null));
   }
   queueSave(); renderClaim();
+}
+
+function expenseDatesButton(expense, claim) {
+  const unit = expense.kind === '住宿' ? '晚' : '天';
+  const dates = C.expenseDates(expense, claim);
+  return `<button type="button" class="btn expense-dates-button" data-action="expense-dates" data-expense-id="${attr(expense.id)}" title="${attr(dates.join('、') || '设置日期')}">${iconLabel('calendar', `${dates.length} ${unit}`)}</button>`;
+}
+
+function openExpenseDates(id) {
+  const claim = getClaim(), expense = claim?.expenses.find(item => item.id === id);
+  if (!expense) return;
+  const title = expense.kind === '住宿' ? '入住日期' : '补助日期';
+  const inherited = C.expenseDates({ ...expense, dates: null }, claim);
+  let independent = expense.dates != null;
+  const dates = new Set(expense.dates ?? inherited);
+  const start = dates.values().next().value;
+  let month = start ? new Date(`${start}T12:00:00`) : state.calendarMonth;
+  openModal(`<div class="modal-card small expense-dates-modal"><div class="modal-header"><div><h2>${title}</h2></div><button class="btn icon-only" data-action="close-modal" aria-label="关闭">${uiIcon('close')}</button></div><div class="modal-body">
+    <div id="expense-dates-picker"></div><div class="confirmation-actions"><button class="btn" data-follow-claim-dates>跟随报销日期</button><button class="btn" data-action="close-modal">取消</button><button class="btn primary" id="save-expense-dates">确定</button></div>
+  </div></div>`);
+  const modal = document.querySelector('.expense-dates-modal');
+  const picker = modal.querySelector('#expense-dates-picker');
+  const follow = modal.querySelector('[data-follow-claim-dates]');
+  const draw = () => {
+    const first = new Date(month.getFullYear(), month.getMonth(), 1);
+    const cursor = new Date(first);
+    cursor.setDate(1 - (first.getDay() + 6) % 7);
+    follow.disabled = !independent;
+    const days = [];
+    for (let i = 0; i < 42; i++) {
+      const key = C.dayKey(cursor), selected = dates.has(key);
+      days.push(`<button type="button" class="calendar-day ${cursor.getMonth() === first.getMonth() ? '' : 'other'} ${selected ? 'selected' : ''}" data-expense-day="${key}" aria-label="${key}" aria-pressed="${selected}">${cursor.getDate()}</button>`);
+      cursor.setDate(cursor.getDate() + 1);
+    }
+    picker.innerHTML = `<div class="calendar-card"><div class="calendar-head"><button class="btn icon-only" data-expense-month="-1" aria-label="上月">${uiIcon('chevronLeft')}</button><strong>${first.getFullYear()} 年 ${first.getMonth() + 1} 月</strong><button class="btn icon-only" data-expense-month="1" aria-label="下月">${uiIcon('chevronRight')}</button></div>
+    <div class="calendar-grid">${[...'一二三四五六日'].map(day => `<span class="calendar-weekday">${day}</span>`).join('')}${days.join('')}</div>
+    <p class="date-summary">${independent ? '已选' : '跟随报销日期'} · ${dates.size} ${expense.kind === '住宿' ? '晚' : '天'}</p></div>`;
+  };
+  picker.addEventListener('click', event => {
+    const direction = event.target.closest('[data-expense-month]')?.dataset.expenseMonth;
+    if (direction) month = new Date(month.getFullYear(), month.getMonth() + Number(direction), 1);
+    const day = event.target.closest('[data-expense-day]')?.dataset.expenseDay;
+    if (day) {
+      independent = true;
+      if (dates.has(day)) dates.delete(day); else dates.add(day);
+    }
+    if (direction || day) {
+      draw();
+      (day ? picker.querySelector(`[data-expense-day="${day}"]`) : picker.querySelector(`[data-expense-month="${direction}"]`))?.focus();
+    }
+  });
+  follow.addEventListener('click', () => {
+    independent = false;
+    dates.clear();
+    inherited.forEach(day => dates.add(day));
+    draw();
+    modal.querySelector('#save-expense-dates').focus();
+  });
+  modal.querySelector('#save-expense-dates').addEventListener('click', () => {
+    expense.dates = independent ? [...dates].sort() : null;
+    closeModal();
+    queueSave({ sidebar: true });
+    renderClaim();
+  });
+  draw();
 }
 
 function reorderExpenseType(source, target) {
@@ -1137,7 +1972,7 @@ function applyCalendarSweep(current) {
 }
 function finishCalendarSweep() {
   if (!calendarSweep) return;
-  calendarSweep = null; queueSave(); renderClaim();
+  calendarSweep = null; queueSave({ sidebar: true }); renderClaim();
 }
 function datesInRange(start, end) {
   const result = [], date = new Date(`${start}T12:00:00`), last = new Date(`${end}T12:00:00`);
@@ -1145,139 +1980,297 @@ function datesInRange(start, end) {
   return result;
 }
 
-async function importTripBatch() {
-  const claim = getClaim(); if (!claim) return;
-  try {
-    showToast('正在打开文件选择器…');
-    const raw = await API.importAttachments({ title: `导入${state.selectedExpenseType}` });
-    if (!raw.length) return;
-    const files = await prepareImportedFiles(raw, state.selectedExpenseType);
-    await attachTripFiles(claim, files, state.selectedExpenseType);
-    queueSave(); renderClaim(); showToast(`已导入 ${files.length} 个文件`);
-  } catch (error) { showError(error); }
-}
-
 async function importIntoExpense(expenseId, requestedRole) {
-  const claim = getClaim(), expense = claim?.expenses.find(item => item.id === expenseId); if (!expense) return;
-  try {
-    showToast(requestedRole === 'itinerary' ? '正在打开行程单选择器…' : '正在打开发票选择器…');
-    const raw = await API.importAttachments({ title: requestedRole === 'itinerary' ? '导入行程单' : '导入发票', itineraryOnly: requestedRole === 'itinerary' });
-    if (!raw.length) return;
-    showToast(requestedRole === 'itinerary' ? '正在识别行程单…' : '正在识别发票…');
-    const files = await prepareImportedFiles(raw, expense.kind, claim, expense.claimant);
-    for (const file of files) {
-      const role = requestedRole === 'itinerary' ? 'itinerary' : file.role;
-      if (role === 'itinerary') {
-        expense.itineraries = expense.itineraries || []; expense.itineraries.push(file.attachment);
-      } else {
-        expense.invoices.push(file.attachment);
-        applyRecognition(expense, file);
-      }
-    }
-    C.syncLedger(claim); queueSave(); renderClaim(); showToast('附件已导入');
-  } catch (error) { showError(error); }
+  return replaceClaimAttachment(expenseId, requestedRole);
 }
 
-async function importIntoLedger() {
-  const claim = getClaim(); if (!claim || state.busy) return;
-  const selectedClaimant = await chooseImportClaimant(claim);
-  if (selectedClaimant === null && typeof document !== 'undefined') return;
-  const claimant = selectedClaimant || null;
-  if (!claim.travelerNames.includes(claimant)) {
-    claim.travelerNames.push(claimant);
-    C.normalize(claim);
-    renderAll();
-  }
+async function replaceClaimAttachment(expenseId, role, invoiceId = null) {
+  const claim = getClaim();
+  const original = claim?.expenses.find(expense => expense.id === expenseId);
+  if (!original || state.busy) return;
+  if (role === 'itinerary' && original.kind !== '打车') return;
+  const property = role === 'itinerary' ? 'itineraries' : 'invoices';
+  const label = role === 'itinerary' ? '行程单' : '发票';
   let raw = [], committed = false;
   state.busy = true;
-  showToast('正在打开文件选择器…');
-  renderClaim();
+  updateClaimHeader(claim);
   try {
-    await saveNow();
-    raw = await API.importAttachments({ title: '导入发票' });
+    raw = await API.importAttachments({ title: `上传${label}`, single: true });
     if (!raw.length) return;
-    const files = await prepareImportedFiles(raw, claim.kind === '出差' ? '打车' : claim.kind, claim, claimant);
+    showToast(`正在识别${label}…`);
+    const file = await inspectAttachment(raw[0], original.kind);
+    if (file.role !== role) throw new Error(`请选择${label} PDF。`);
+    await flushClaimSave(claim.id);
     const updated = C.clone(claim);
-    if (claim.kind === '出差') {
-      const unresolved = files.filter(file => !file.suggestedKind);
-      if (unresolved.length && !await reviewImportedTypes(unresolved)) return;
-      const usedNames = new Set(updated.expenses.flatMap(expense => [...(expense.invoices || []), ...(expense.itineraries || [])]).map(file => file.name.toLowerCase()));
-      const groups = new Map();
-      for (const file of files) {
-        const kind = file.suggestedKind;
-        const expense = C.makeExpense(kind, '0', claimant);
-        file.attachment.name = C.uniqueFilename(C.attachFilename({ ...file.attachment, name: file.originalName }, claim, expense, file.role, state.settings), usedNames);
-        if (!groups.has(kind)) groups.set(kind, []);
-        groups.get(kind).push(file);
+    const expense = updated.expenses.find(item => item.id === expenseId);
+    if (!expense) throw new Error('费用项目已不存在。');
+    const old = expense[property].filter(attachment => !invoiceId || attachment.id === invoiceId);
+    if (invoiceId && !old.length) throw new Error('发票已不存在。');
+    const oldIds = new Set(old.map(attachment => attachment.id));
+    const remaining = expense[property].filter(attachment => !oldIds.has(attachment.id));
+    const replacement = raw[0];
+    const anchor = role === 'invoice' ? updated.invoiceLedgerEntries.find(entry => oldIds.has(entry.invoiceID)) : null;
+    nameAttachment(updated, anchor ? { ...expense, claimant: anchor.claimant } : expense, replacement, role, oldIds);
+    const index = invoiceId ? expense[property].findIndex(attachment => attachment.id === invoiceId) : 0;
+    remaining.splice(index, 0, replacement);
+    expense[property] = remaining;
+    if (role === 'invoice') {
+      if (anchor) {
+        anchor.invoiceID = replacement.id;
+        anchor.reimbursementAmount = replacement.amount;
       }
-      for (const [kind, group] of groups) await attachTripFiles(updated, group, kind, claimant);
-    } else {
-      const expense = updated.expenses[0] || C.makeExpense(claim.kind, '0', claimant);
-      if (!updated.expenses[0]) updated.expenses.push(expense);
-      expense.claimant = claimant;
-      for (const file of files) expense.invoices.push(file.attachment);
+      applyRecognition(expense, file);
+      old.push(...deduplicateInvoices(updated, [replacement.id], expenseId));
     }
     C.syncLedger(updated);
     const saved = await API.saveClaim(updated);
     committed = true;
     Object.assign(claim, saved);
-    renderAll(); showToast(`已导入 ${files.filter(file => file.role !== 'itinerary').length} 份发票`);
-  } catch (error) { showError(error); }
-  finally {
-    if (!committed) await Promise.allSettled(raw.map(file => API.deleteAttachment(file.storedName)));
+    await discardAttachments([...old, ...raw.slice(1)]);
+    showToast(`${label}已上传`);
+  } catch (error) {
+    showError(error);
+  } finally {
+    if (!committed) await discardAttachments(raw);
     state.busy = false;
+    renderAll();
+  }
+}
+
+function discardAttachments(files) {
+  return Promise.allSettled([...new Set(files.map(file => file.storedName).filter(Boolean))].map(name => API.deleteAttachment(name)));
+}
+
+function nameAttachment(claim, expense, attachment, role, ignoredIds = new Set()) {
+  const used = new Set(claimAttachmentEntries(claim).map(entry => entry.file)
+    .filter(file => file.id !== attachment.id && !ignoredIds.has(file.id)).map(file => file.name.toLowerCase()));
+  const numbers = new Set(expense.invoices.map(file => file.number).filter(Boolean));
+  const invoiceNumber = numbers.size === 1 ? [...numbers][0] : null;
+  const namingFile = { ...attachment, number: attachment.number || (role === 'itinerary' ? invoiceNumber : null) };
+  attachment.name = C.uniqueFilename(C.attachFilename(namingFile, claim, expense, role, state.settings), used);
+}
+
+function importIntoLedger(trigger = document.activeElement) {
+  const claim = getClaim();
+  if (claim && !state.busy) openUtility('importInvoices', trigger, claim);
+}
+
+function invoiceClaimantField(claim) {
+  const initialNames = C.uniqueNames(claim.travelerNames || []);
+  return `<div class="invoice-claimant-field">
+        <label for="import-claimant-input">报销人姓名（必填）</label>
+        <div class="claimant-combobox" id="import-claimant-combobox">
+          <input id="import-claimant-input" value="${attr(initialNames[0] || '')}" placeholder="输入或选择报销人" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="import-claimant-options">
+          <button type="button" class="claimant-combobox-toggle" id="import-claimant-toggle" aria-label="展开已有报销人">${uiIcon('chevronDown')}</button>
+          <div class="claimant-options hidden" id="import-claimant-options" role="listbox"></div>
+        </div>
+        <small>可直接输入新姓名，也可从已有报销人中选择。发票与行程单仅支持 PDF。</small>
+      </div>`;
+}
+
+function invoiceImportProgress() {
+  return `<div class="invoice-import-progress hidden" id="invoice-import-progress" aria-live="polite">
+        <div class="import-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div>
+        <div class="import-progress-status">正在准备导入…</div>
+        <div class="import-progress-results hidden"></div>
+      </div>`;
+}
+
+function bindInvoiceClaimant(modal, claim) {
+  const input = modal.querySelector('#import-claimant-input');
+  const combobox = modal.querySelector('#import-claimant-combobox');
+  const toggle = modal.querySelector('#import-claimant-toggle');
+  const options = modal.querySelector('#import-claimant-options');
+  let filteredNames = [];
+  let activeIndex = -1;
+
+  const existingNames = () => {
+    const current = state.claims.find(item => item.id === claim.id) || claim;
+    return C.uniqueNames(current.travelerNames || []);
+  };
+  const setExpanded = expanded => {
+    options?.classList.toggle('hidden', !expanded);
+    input?.setAttribute('aria-expanded', String(expanded));
+    toggle?.classList.toggle('expanded', expanded);
+  };
+  const updateActiveOption = nextIndex => {
+    if (!filteredNames.length) { activeIndex = -1; return; }
+    activeIndex = Math.max(0, Math.min(filteredNames.length - 1, nextIndex));
+    options?.querySelectorAll('[data-claimant-option]').forEach((option, index) => {
+      const selected = index === activeIndex;
+      option.classList.toggle('active', selected);
+      option.setAttribute('aria-selected', String(selected));
+      if (selected) option.scrollIntoView({ block: 'nearest' });
+    });
+    if (activeIndex >= 0) input?.setAttribute('aria-activedescendant', `import-claimant-option-${activeIndex}`);
+  };
+  const renderOptions = (query = '', preferredIndex = 0) => {
+    const normalized = String(query || '').trim().toLocaleLowerCase('zh-CN');
+    filteredNames = existingNames().filter(name => !normalized || name.toLocaleLowerCase('zh-CN').includes(normalized));
+    if (options) {
+      options.innerHTML = filteredNames.length
+        ? filteredNames.map((name, index) => `<button type="button" class="claimant-option" id="import-claimant-option-${index}" data-claimant-option="${attr(name)}" role="option" aria-selected="false">${uiIcon('user')}<span>${escapeHTML(name)}</span></button>`).join('')
+        : '<div class="claimant-option-empty">按当前输入保存为新报销人</div>';
+    }
+    activeIndex = -1;
+    input.removeAttribute('aria-activedescendant');
+    if (filteredNames.length) updateActiveOption(preferredIndex);
+  };
+  const openOptions = () => {
+    if (!options || !input) return;
+    const expanded = !options.classList.contains('hidden');
+    if (!expanded) renderOptions('', existingNames().indexOf(input.value));
+    setExpanded(true);
+  };
+  const closeOptions = () => {
+    setExpanded(false);
+    activeIndex = -1;
+    input?.removeAttribute('aria-activedescendant');
+  };
+  const chooseOption = name => {
+    if (!input) return;
+    input.value = name;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    closeOptions();
+    input.focus();
+  };
+  input?.addEventListener('click', openOptions);
+  input?.addEventListener('input', () => {
+    renderOptions(input.value, 0);
+    setExpanded(true);
+  });
+  input?.addEventListener('keydown', event => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      openOptions();
+      const direction = event.key === 'ArrowDown' ? 1 : -1;
+      const next = activeIndex < 0 ? (direction > 0 ? 0 : filteredNames.length - 1) : activeIndex + direction;
+      updateActiveOption(next);
+    } else if (event.key === 'Enter' && activeIndex >= 0 && filteredNames[activeIndex]) {
+      event.preventDefault();
+      chooseOption(filteredNames[activeIndex]);
+    } else if (event.key === 'Escape' && input.getAttribute('aria-expanded') === 'true') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeOptions();
+    }
+  });
+  toggle?.addEventListener('click', () => {
+    if (options?.classList.contains('hidden')) openOptions();
+    else closeOptions();
+    input?.focus();
+  });
+  options?.addEventListener('pointerdown', event => event.preventDefault());
+  options?.addEventListener('click', event => {
+    const option = event.target.closest('[data-claimant-option]');
+    if (option) chooseOption(option.dataset.claimantOption);
+  });
+  modal.addEventListener('pointerdown', event => {
+    if (!combobox.contains(event.target)) closeOptions();
+  });
+  combobox.addEventListener('focusout', event => {
+    if (!combobox.contains(event.relatedTarget)) closeOptions();
+  });
+  return closeOptions;
+}
+
+function updateInvoiceImportProgress(value, message, stateName = 'running') {
+  const panel = document.getElementById('invoice-import-progress');
+  if (!panel) return;
+  panel.classList.remove('hidden', 'completed', 'failed');
+  if (stateName !== 'running') panel.classList.add(stateName);
+  const progress = panel.querySelector('[role="progressbar"]');
+  const fill = progress?.querySelector('span');
+  const normalized = Math.max(0, Math.min(100, Number(value) || 0));
+  if (fill) fill.style.width = `${normalized}%`;
+  progress?.setAttribute('aria-valuenow', String(Math.round(normalized)));
+  const status = panel.querySelector('.import-progress-status');
+  if (status) status.textContent = message;
+  if (stateName === 'running') panel.querySelector('.import-progress-results')?.classList.add('hidden');
+}
+
+function renderInvoiceImportResults(files) {
+  const panel = document.getElementById('invoice-import-progress');
+  const result = panel?.querySelector('.import-progress-results');
+  if (!result || !files?.length) return;
+  result.innerHTML = `<strong>导入结果</strong>${files.map(file => `<div class="import-result-row">${uiIcon(file.role === 'itinerary' ? 'fileText' : 'check')}<span>${escapeHTML(file.attachment.name)}</span><small>${escapeHTML(file.suggestedKind || (file.role === 'itinerary' ? '行程单' : '发票'))}</small></div>`).join('')}`;
+  result.classList.remove('hidden');
+}
+
+async function performLedgerImport(claim, claimant, loadAttachments, progress = () => {}) {
+  if (!claim) throw new Error('当前报销记录不存在');
+  let raw = [], committed = false;
+  const wasBusy = state.busy;
+  state.busy = true;
+  renderMain();
+  try {
+    const current = state.claims.find(item => item.id === claim.id);
+    if (!current) throw new Error('当前报销记录不存在');
+    raw = await loadAttachments();
+    if (!raw.length) return { canceled: true, files: [], invoiceCount: 0, itineraryCount: 0 };
+    progress(10, `已选择 ${raw.length} 个文件，正在读取…`);
+    const expenseCountBefore = current.expenses.length;
+    const files = await prepareImportedFiles(raw, current.kind === '出差' ? '打车' : current.kind, current, claimant, ({ completed, total, name }) => {
+      const value = 12 + (completed / Math.max(1, total)) * 64;
+      progress(value, `正在识别 ${completed}/${total}：${name}`);
+    });
+    progress(80, '正在整理费用与报销清单…');
+    await flushClaimSave(current.id);
+    const updated = C.clone(current);
+    if (claimant && !(updated.travelerNames || []).includes(claimant)) {
+      const names = [...(updated.travelerNames || []), claimant];
+      if (updated.kind === '出差') C.setTripTravelers(updated, names, state.settings.subsidyPrice);
+      else {
+        updated.travelerNames = names;
+        updated.travelers = names.length;
+      }
+    }
+    const incomingIds = files.filter(file => file.role === 'invoice').map(file => file.attachment.id);
+    if (current.kind === '出差') {
+      const unresolved = files.filter(file => !file.suggestedKind && file.role !== 'itinerary');
+      if (unresolved.length) throw new Error(`无法识别${unresolved[0].attachment.name}的费用类型，请在对应费用行上传。`);
+      for (const kind of C.TRIP_TYPES.slice(1)) {
+        attachTripFiles(updated, files.filter(file => file.suggestedKind === kind), kind, claimant);
+      }
+    } else {
+      if (files.some(file => file.role === 'itinerary')) throw new Error('请在出差报销中导入打车行程单。');
+      let expense = updated.expenses.find(item => item.kind === updated.kind) || C.makeExpense(updated.kind, '0', claimant);
+      if (!updated.expenses.includes(expense)) updated.expenses.push(expense);
+      if (!expense.claimant) expense.claimant = claimant;
+      for (const file of files) {
+        nameAttachment(updated, { ...expense, claimant }, file.attachment, 'invoice');
+        expense.invoices.push(file.attachment);
+      }
+      C.syncLedger(updated);
+      for (const entry of updated.invoiceLedgerEntries) {
+        if (incomingIds.includes(entry.invoiceID)) entry.claimant = claimant;
+      }
+    }
+    const discarded = deduplicateInvoices(updated, incomingIds);
+    C.syncLedger(updated);
+    progress(94, '正在保存导入结果…');
+    const saved = await API.saveClaim(updated);
+    committed = true;
+    Object.assign(current, saved);
+    await discardAttachments(discarded);
+    const discardedIds = new Set(discarded.map(file => file.id));
+    const keptFiles = files.filter(file => !discardedIds.has(file.attachment.id));
+    const invoiceCount = keptFiles.filter(file => file.role !== 'itinerary').length;
+    const itineraryCount = keptFiles.length - invoiceCount;
+    renderAll();
+    progress(100, `成功导入 ${invoiceCount} 份发票${itineraryCount ? `、${itineraryCount} 份行程单` : ''}`);
+    return { canceled: false, files: keptFiles, invoiceCount, itineraryCount, newExpenseCount: Math.max(0, current.expenses.length - expenseCountBefore) };
+  } finally {
+    if (!committed) await Promise.allSettled(raw.map(file => API.deleteAttachment(file.storedName)));
+    state.busy = wasBusy;
     renderMain();
   }
 }
 
-function chooseImportClaimant(claim) {
-  const names = C.uniqueNames(claim?.travelerNames || []);
-  if (typeof document === 'undefined') return Promise.resolve(names[0] || null);
-  openModal(`<div class="modal-card small">
-    <div class="modal-header"><div><h2>选择报销人</h2><p>本次导入的发票将归入所选报销人。</p></div><button class="btn icon-only" data-import-claimant-cancel aria-label="关闭">${uiIcon('close')}</button></div>
-    <div class="modal-body">
-      <div class="field"><label>已有报销人</label><select id="import-claimant-existing"><option value="">手动填写</option>${names.map(name => `<option>${escapeHTML(name)}</option>`).join('')}</select></div>
-      <div class="field"><label>报销人</label><input id="import-claimant-input" value="${attr(names[0] || '')}" placeholder="填写报销人姓名" autofocus></div>
-      <div class="header-actions" style="justify-content:flex-end;margin-top:14px"><button class="btn" data-import-claimant-cancel>取消</button><button class="btn primary" data-import-claimant-confirm>${iconLabel('download', '上传发票')}</button></div>
-    </div>
-  </div>`);
-  return new Promise(resolve => {
-    pendingImportClaimant = resolve;
-    const select = document.getElementById('import-claimant-existing');
-    const input = document.getElementById('import-claimant-input');
-    const finish = value => {
-      if (!pendingImportClaimant) return;
-      const complete = pendingImportClaimant; pendingImportClaimant = null;
-      closeModal(); complete(value);
-    };
-    select?.addEventListener('change', () => { if (select.value) input.value = select.value; });
-    document.querySelectorAll('[data-import-claimant-cancel]').forEach(button => button.addEventListener('click', () => finish(null)));
-    document.querySelector('[data-import-claimant-confirm]')?.addEventListener('click', () => {
-      const value = String(input?.value || '').trim();
-      if (!value) { showToast('请填写报销人后再上传发票', true); input?.focus(); return; }
-      finish(value);
-    });
-  });
-}
-
-function reviewImportedTypes(files) {
-  openModal(`<div class="modal-card small"><div class="modal-header"><div><h2>选择费用类型</h2><p>以下发票未识别出类型，选择后继续批量导入。</p></div><button class="btn icon-only" data-action="close-modal">${uiIcon('close')}</button></div><div class="modal-body">${files.map((file, index) => `<label class="field" style="margin-bottom:12px"><span>${escapeHTML(file.attachment.name)}</span><select data-import-type="${index}"><option value="">请选择费用类型</option>${C.TRIP_TYPES.filter(kind => kind !== '出差补助').map(kind => `<option>${kind}</option>`).join('')}</select></label>`).join('')}<div class="header-actions"><button class="btn" data-action="close-modal">取消</button><button class="btn primary" data-confirm-import-types>${iconLabel('download', '导入发票')}</button></div></div></div>`);
-  return new Promise(resolve => {
-    pendingImportReview = resolve;
-    document.querySelector('[data-confirm-import-types]').addEventListener('click', () => {
-      const values = [...document.querySelectorAll('[data-import-type]')].map(select => select.value);
-      if (values.some(value => !value)) { showToast('请选择每份发票的费用类型', true); return; }
-      files.forEach((file, index) => { file.suggestedKind = values[index]; });
-      pendingImportReview = null;
-      closeModal(); resolve(true);
-    });
-  });
-}
-
-async function prepareImportedFiles(raw, kind, claim = getClaim(), claimant = claim?.travelerNames?.[0] || null) {
+async function prepareImportedFiles(raw, kind, claim = getClaim(), claimant = claim?.travelerNames?.[0] || null, onProgress = null) {
   const usedNames = new Set(claim.expenses.flatMap(expense => [...(expense.invoices || []), ...(expense.itineraries || [])]).map(file => String(file.name).toLowerCase()));
   const result = [];
-  for (const attachment of raw) {
+  for (const [index, attachment] of raw.entries()) {
     const originalName = attachment.name;
     const metadata = await inspectAttachment(attachment, kind);
     attachment.number = metadata.number;
@@ -1286,49 +2279,69 @@ async function prepareImportedFiles(raw, kind, claim = getClaim(), claimant = cl
     const placeholderExpense = C.makeExpense(metadata.suggestedKind || kind, '0', claimant);
     attachment.name = C.uniqueFilename(C.attachFilename(attachment, claim, placeholderExpense, metadata.role, state.settings), usedNames);
     result.push({ attachment, ...metadata, originalName });
+    onProgress?.({ completed: index + 1, total: raw.length, name: originalName });
   }
   return result;
 }
 
 async function inspectAttachment(attachment, kind) {
-  const result = {
-    role: 'invoice', number: null, amount: 0, pageCount: 1, route: null,
-    date: null, railTimes: null, suggestedKind: C.classifyInvoice('', attachment.name)
-  };
+  let result;
   try {
     const data = await API.readAttachment(attachment.storedName);
-    const bytes = data.data instanceof Uint8Array ? data.data : new Uint8Array(data.data);
     const filename = attachment.sourceName || attachment.name;
-    const isPDF = data.mime === 'application/pdf' || String(attachment.name).toLowerCase().endsWith('.pdf');
-    let text = '', pdf = null;
-    if (isPDF) {
-      if (!window.pdfjsLib) throw new Error('PDF 识别组件未加载');
-      window.pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('vendor/pdf.worker.min.js', location.href).href;
-      pdf = await window.pdfjsLib.getDocument({ data: bytes }).promise;
-      result.pageCount = pdf.numPages;
-      for (let pageNumber = 1; pageNumber <= Math.min(2, pdf.numPages); pageNumber++) {
-        const page = await pdf.getPage(pageNumber), content = await page.getTextContent();
-        text += '\n' + content.items.map(item => item.str || '').join(' ');
-      }
-    }
-    const embedded = C.recognizeDocument(text, filename, kind);
-    if (!isPDF || needsWindowsOCR(text, embedded, kind)) {
-      const ocrText = await recognizeAttachmentImages(bytes, data.mime, pdf, attachment.storedName);
-      if (ocrText) text += '\n' + ocrText;
-    }
-    const recognized = C.recognizeDocument(text, filename, kind);
-    result.role = recognized.role;
-    result.number = recognized.number;
-    result.amount = recognized.amount;
-    result.route = recognized.cityRoute;
-    result.railTimes = recognized.railTimes;
-    result.date = recognized.date;
-    result.suggestedKind = recognized.suggestedKind || C.classifyInvoice('', filename);
-  } catch (error) { throw new Error(`无法读取 ${attachment.name}：${error.message || error}`); }
+    result = await inspectInvoiceData(data, filename, { kind, storedName: attachment.storedName });
+  } catch (error) {
+    throw new Error(`无法读取 ${attachment.name}：${error.message || error}`);
+  }
   attachment.number = result.number;
+  if (result.orderNumber) attachment.orderNumber = result.orderNumber;
+  if (result.role === 'itinerary' && result.invoiceNumber) attachment.referenceInvoiceNumber = result.invoiceNumber;
   attachment.amount = result.amount;
   attachment.pageCount = result.pageCount;
   return result;
+}
+
+async function inspectInvoiceData(data, filename, { kind, storedName, ledger = false } = {}) {
+  const bytes = new Uint8Array(data.data);
+  const isPDF = data.mime === 'application/pdf' || /\.pdf$/i.test(filename);
+  const recognitionKind = C.TRIP_TYPES.includes(kind) ? kind : null;
+  let text = '', pdfTask, pdf;
+  try {
+    if (isPDF) {
+      if (!window.pdfjsLib) throw new Error('PDF 识别组件未加载');
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('vendor/pdf.worker.min.js', location.href).href;
+      pdfTask = window.pdfjsLib.getDocument(pdfDocumentOptions(bytes));
+      pdf = await pdfTask.promise;
+      for (let pageNumber = 1; pageNumber <= Math.min(2, pdf.numPages); pageNumber++) {
+        const page = await pdf.getPage(pageNumber);
+        text += '\n' + extractPdfText(await page.getTextContent());
+      }
+    }
+    const embedded = C.recognizeDocument(text, filename, recognitionKind);
+    let ocr = '';
+    if (!isPDF || needsWindowsOCR(text, embedded, kind) ||
+        (ledger && embedded.role === 'invoice' && !C.recognizeInvoiceDate(text, embedded))) {
+      if (!isPDF && !storedName) {
+        const bitmap = await renderInvoiceImage(data);
+        ocr = (await API.recognizeImages({ images: [bitmap.dataUrl] })) || '';
+      } else {
+        ocr = await recognizeAttachmentImages(bytes, data.mime, pdf, storedName);
+      }
+    }
+    const combined = text + '\n' + ocr;
+    const recognized = C.recognizeDocument(combined, filename, recognitionKind);
+    const amount = ledger ? C.invoiceAmount(text) ?? C.invoiceAmount(ocr, { ocr: true }) : recognized.amount;
+    return {
+      ...recognized,
+      invoiceNumber: storedName ? recognized.invoiceNumber : C.invoiceNumber(combined, filename),
+      route: recognized.cityRoute,
+      pageCount: pdf?.numPages ?? 1,
+      amount,
+      invoiceDate: ledger ? C.recognizeInvoiceDate(combined, recognized) : null
+    };
+  } finally {
+    await pdfTask?.destroy?.();
+  }
 }
 
 function needsWindowsOCR(text, recognized, kind) {
@@ -1347,14 +2360,14 @@ async function recognizeAttachmentImages(bytes, mime, pdf = null, storedName = '
     window.pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('vendor/pdf.worker.min.js', location.href).href;
     for (let pageNumber = 1; pageNumber <= Math.min(2, pdf.numPages); pageNumber++) {
       const page = await pdf.getPage(pageNumber), base = page.getViewport({ scale: 1 });
-      const scale = Math.min(2.6, 2200 / Math.max(base.width, base.height));
+      const scale = Math.min(3.4, 3000 / Math.max(base.width, base.height));
       const viewport = page.getViewport({ scale });
       const canvas = document.createElement('canvas');
       canvas.width = Math.ceil(viewport.width); canvas.height = Math.ceil(viewport.height);
       const context = canvas.getContext('2d');
       context.fillStyle = 'white'; context.fillRect(0, 0, canvas.width, canvas.height);
       await page.render({ canvasContext: context, viewport }).promise;
-      images.push(canvas.toDataURL('image/jpeg', 0.94));
+      images.push(canvas.toDataURL('image/png'));
     }
   } else {
     return (await API.recognizeImages({ storedName })) || '';
@@ -1363,82 +2376,211 @@ async function recognizeAttachmentImages(bytes, mime, pdf = null, storedName = '
 }
 
 function applyRecognition(expense, file) {
-  if (file.date) expense.dates = [file.date];
   if (file.route) {
-    if (file.route.origin) { expense.origin = file.route.origin; expense.originIsCustom = false; }
-    if (file.route.destination) { expense.destination = file.route.destination; expense.destinationIsCustom = false; }
-    if (!expense.departureTime && file.date) expense.departureTime = file.date;
-    if (!expense.arrivalTime && file.date) expense.arrivalTime = file.date;
+    if (file.route.origin && !expense.originIsCustom) expense.origin = file.route.origin;
+    if (file.route.destination && !expense.destinationIsCustom) expense.destination = file.route.destination;
   }
-  if (file.railTimes?.departure) expense.departureTime = file.railTimes.departure;
-  if (file.railTimes?.arrival) expense.arrivalTime = file.railTimes.arrival;
-  if (file.amount) {
-    expense.unitPrice = file.amount;
-    if (['火车', '飞机', '打车', '住宿'].includes(expense.kind)) expense.totalAmount = file.amount;
+  if (file.railTimes?.departure) {
+    expense.departureTime = file.railTimes.departure;
+    expense.dates = [file.railTimes.departure];
   }
+  if (file.railTimes) expense.arrivalTime = file.railTimes.arrival === expense.departureTime ? '' : (file.railTimes.arrival || '');
+  C.synchronizeInvoiceTotal(expense);
 }
 
-async function attachTripFiles(claim, files, kind, claimant = claim.travelerNames?.[0] || null) {
-  const invoices = files.filter(file => file.role !== 'itinerary');
-  const itineraries = files.filter(file => file.role === 'itinerary');
-  const importedExpenses = [];
-  for (const file of invoices) {
-    const expense = C.makeExpense(kind, '0', claimant);
-    expense.invoices.push(file.attachment); applyRecognition(expense, file);
-    if (kind === '住宿') expense.totalAmount = file.amount || 0;
+function attachTripFiles(claim, files, kind, claimant = claim.travelerNames?.[0] || null) {
+  const availableRow = () => {
+    const empty = claim.expenses.find(expense => expense.kind === kind &&
+      (!expense.claimant || expense.claimant === claimant) && !expense.invoices.length && !expense.itineraries.length &&
+      !C.expenseTotal(expense, claim) && !expense.note && !expense.origin && !expense.destination &&
+      expense.dates == null && !expense.departureTime && !expense.arrivalTime);
+    if (empty) return empty;
+    const expense = C.makeExpense(kind, 0, claimant);
     claim.expenses.push(expense);
-    importedExpenses.push(expense);
+    return expense;
+  };
+  const imported = new Map();
+  for (const file of files.filter(item => item.role === 'invoice')) {
+    const expense = availableRow();
+    expense.claimant = claimant;
+    nameAttachment(claim, expense, file.attachment, 'invoice');
+    expense.invoices.push(file.attachment);
+    applyRecognition(expense, file);
+    imported.set(expense.id, file);
   }
-  for (const file of itineraries) {
-    const candidates = claim.expenses.filter(item => item.kind === '打车' && (item.itineraries || []).length < item.invoices.length && item.invoices.some(invoice => invoice.number && invoice.number === file.attachment.number));
-    let expense = candidates.length === 1 ? candidates[0] : null;
-    if (!expense && !file.attachment.number && importedExpenses.length === 1 && importedExpenses[0].kind === '打车' && !(importedExpenses[0].itineraries || []).length) expense = importedExpenses[0];
-    if (!expense) { expense = C.makeExpense('打车', '0', claimant); expense.note = '行程单（待关联）'; claim.expenses.push(expense); }
-    expense.itineraries = expense.itineraries || []; expense.itineraries.push(file.attachment);
+  const taxiRows = claim.expenses.filter(expense => expense.kind === '打车' && expense.invoices.length);
+  const ordered = [...taxiRows.filter(row => imported.has(row.id)), ...taxiRows.filter(row => !imported.has(row.id))];
+  const hasFreeSlot = row => row.itineraries.length < Math.max(1, row.invoices.length);
+  for (const file of files.filter(item => item.role === 'itinerary')) {
+    const invoice = C.invoiceKey(file.invoiceNumber), order = C.invoiceKey(file.orderNumber);
+    const matches = ordered.filter(row => {
+      const candidateOrder = C.invoiceKey(imported.get(row.id)?.orderNumber || row.invoices[0]?.orderNumber);
+      return (invoice && row.invoices.some(ticket => C.invoiceKey(ticket.number) === invoice)) || (order && order === candidateOrder);
+    }).filter(hasFreeSlot);
+    let expense = matches.length === 1 ? matches[0] : null;
+    if (matches.length > 1 && invoice) {
+      const existing = matches.filter(row => !imported.has(row.id) && row.invoices.some(ticket => C.invoiceKey(ticket.number) === invoice));
+      if (existing.length === 1) expense = existing[0];
+    }
+    if (!invoice && !order) expense = ordered.find(hasFreeSlot);
+    if (!expense) {
+      expense = availableRow();
+      expense.note = '行程单（待关联）';
+    }
+    nameAttachment(claim, expense, file.attachment, 'itinerary');
+    expense.itineraries.push(file.attachment);
   }
   C.syncLedger(claim);
 }
 
+function deduplicateInvoices(claim, importedIds, preferredExpenseId = null) {
+  C.syncLedger(claim);
+  const priority = new Map(importedIds.map((id, index) => [id, index]));
+  const groups = new Map();
+  for (const expense of claim.expenses) {
+    for (const invoice of expense.invoices) {
+      const key = C.invoiceKey(invoice.number);
+      if (!key) continue;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push({ expense, invoice });
+    }
+  }
+  const discarded = [];
+  const emptyCandidates = new Set();
+  for (const group of groups.values()) {
+    const incoming = group.filter(item => priority.has(item.invoice.id));
+    if (group.length < 2 || !incoming.length) continue;
+    const anchor = group.find(item => item.expense.id === preferredExpenseId) ||
+      group.find(item => !priority.has(item.invoice.id)) || group[0];
+    const newest = incoming.reduce((left, right) => priority.get(left.invoice.id) > priority.get(right.invoice.id) ? left : right);
+    const sourceIndex = anchor.expense.invoices.indexOf(anchor.invoice);
+    const ids = new Set(group.map(item => item.invoice.id));
+    const entries = claim.invoiceLedgerEntries.filter(entry => ids.has(entry.invoiceID));
+    const ledgerAnchor = entries.find(entry => entry.invoiceID === anchor.invoice.id);
+    const incomingEntry = entries.find(entry => entry.invoiceID === newest.invoice.id);
+    claim.invoiceLedgerEntries = claim.invoiceLedgerEntries.filter(entry => !ids.has(entry.invoiceID) || entry === ledgerAnchor);
+    for (const { expense, invoice } of group) {
+      expense.invoices = expense.invoices.filter(file => file.id !== invoice.id);
+      if (expense !== anchor.expense) emptyCandidates.add(expense);
+      if (invoice.id !== newest.invoice.id) discarded.push(invoice);
+    }
+    anchor.expense.invoices.splice(sourceIndex, 0, newest.invoice);
+    if (anchor.expense !== newest.expense && !newest.expense.invoices.length) {
+      const capacity = Math.max(0, anchor.expense.invoices.length - anchor.expense.itineraries.length);
+      anchor.expense.itineraries.push(...newest.expense.itineraries.splice(0, capacity));
+      if (newest.expense.itineraries.length) newest.expense.note ||= '行程单（待关联）';
+    }
+    if (claim.kind === '出差') anchor.expense.claimant = newest.expense.claimant ?? anchor.expense.claimant;
+    for (const field of ['origin', 'destination', 'departureTime', 'arrivalTime']) {
+      if (!anchor.expense[field]) anchor.expense[field] = newest.expense[field];
+    }
+    if (ledgerAnchor) Object.assign(ledgerAnchor, {
+      invoiceID: newest.invoice.id, claimant: incomingEntry ? incomingEntry.claimant : anchor.expense.claimant,
+      reimbursementAmount: newest.invoice.amount
+    });
+    for (const { expense } of group) C.synchronizeInvoiceTotal(expense);
+  }
+  if (claim.kind === '出差') {
+    claim.expenses = claim.expenses.filter(expense => !emptyCandidates.has(expense) || expense.invoices.length || expense.itineraries.length);
+  }
+  C.syncLedger(claim);
+  return discarded;
+}
+
 async function deleteExpense(id) {
   const claim = getClaim(), expense = claim?.expenses.find(item => item.id === id); if (!expense) return;
-  for (const file of [...(expense.invoices || []), ...(expense.itineraries || [])]) await API.deleteAttachment(file.storedName);
-  claim.expenses = claim.expenses.filter(item => item.id !== id); C.syncLedger(claim); queueSave(); renderClaim();
+  return deleteTripExpenses(claim, [id]);
+}
+
+async function deleteTripExpenses(claim, ids) {
+  const selected = new Set(ids);
+  return editClaimAttachments(claim, updated => {
+    const removed = updated.expenses.filter(expense => selected.has(expense.id));
+    updated.expenses = updated.expenses.filter(expense => !selected.has(expense.id));
+    C.ensureTripSubsidies(updated, state.settings.subsidyPrice);
+    return removed.flatMap(expense => [...expense.invoices, ...expense.itineraries]);
+  });
 }
 async function deleteCheckedExpenses() {
   const ids = [...state.checkedExpenses]; if (!ids.length) return showToast('请先选择费用行', true);
   if (!confirm(`确定删除选中的 ${ids.length} 笔费用吗？附件文件也会一并删除。`)) return;
   const claim = getClaim(); if (!claim) return;
-  for (const id of ids) {
-    const expense = claim.expenses.find(item => item.id === id); if (!expense) continue;
-    for (const file of [...(expense.invoices || []), ...(expense.itineraries || [])]) await API.deleteAttachment(file.storedName);
+  if (await deleteTripExpenses(claim, ids)) {
+    state.checkedExpenses.clear();
+    state.expenseBatch = false;
+    renderClaim();
   }
-  claim.expenses = claim.expenses.filter(expense => !ids.includes(expense.id));
-  state.checkedExpenses.clear(); state.expenseBatch = false; C.syncLedger(claim); queueSave(); renderClaim();
 }
-function chooseBatchPerson(claim) {
-  if (!claim?.travelerNames?.length) return null;
-  const answer = window.prompt(`选择报销人：${claim.travelerNames.join('、')}`, claim.travelerNames[0]);
-  return claim.travelerNames.includes(answer) ? answer : null;
+function confirmBatchPerson(claim, count, unit, apply) {
+  if (!count || !claim.travelerNames.length) return;
+  openModal(`<div class="modal-card small"><div class="modal-header"><div><h2>变更报销人</h2></div><button class="btn icon-only" data-action="close-modal" aria-label="关闭">${uiIcon('close')}</button></div>
+    <div class="modal-body"><label class="field"><span>报销人</span><select id="batch-person">${claim.travelerNames.map(name => `<option>${escapeHTML(name)}</option>`).join('')}</select></label>
+    <p id="batch-person-message" class="settings-help"></p><div class="confirmation-actions"><button class="btn" data-action="close-modal">取消</button><button class="btn primary" id="confirm-batch-person">确认变更</button></div></div></div>`);
+  const picker = document.getElementById('batch-person');
+  const message = document.getElementById('batch-person-message');
+  const update = () => { message.textContent = `确认变更 ${count} ${unit}为“${picker.value}”`; };
+  picker.addEventListener('change', update);
+  document.getElementById('confirm-batch-person').addEventListener('click', () => {
+    closeModal();
+    apply(picker.value);
+  });
+  update();
 }
+
 function assignCheckedExpenses() {
-  const claim = getClaim(), name = chooseBatchPerson(claim); if (!claim || !name) return;
-  for (const expense of claim.expenses) if (state.checkedExpenses.has(expense.id)) expense.claimant = name;
-  state.checkedExpenses.clear(); queueSave({ main: true }); renderClaim();
+  const claim = getClaim();
+  if (!claim) return;
+  const ids = [...state.checkedExpenses];
+  confirmBatchPerson(claim, ids.length, '笔', name => {
+    assignExpenseClaimants(claim, ids, name);
+    state.checkedExpenses.clear();
+    queueSave({ sidebar: true });
+    renderClaim();
+  });
+}
+
+function assignExpenseClaimants(claim, expenseIDs, name, previousName = null) {
+  const ids = new Set(expenseIDs);
+  for (const expense of claim.expenses || []) {
+    if (!ids.has(expense.id)) continue;
+    expense.claimant = name;
+    for (const entry of claim.invoiceLedgerEntries || []) {
+      if (entry.expenseID === expense.id && (previousName === null || entry.claimant === previousName)) entry.claimant = name;
+    }
+  }
+  const targetAttachmentIDs = new Set((claim.expenses || []).filter(item => ids.has(item.id)).flatMap(item => [...(item.invoices || []), ...(item.itineraries || [])]).map(file => file.id));
+  const used = new Set((claim.expenses || []).flatMap(item => [...(item.invoices || []), ...(item.itineraries || [])]).filter(file => !targetAttachmentIDs.has(file.id)).map(file => String(file.name).toLowerCase()));
+  const renamed = new Set();
+  for (const expense of (claim.expenses || []).filter(item => ids.has(item.id))) {
+    for (const property of ['invoices', 'itineraries']) {
+      for (const attachment of expense[property] || []) {
+        if (renamed.has(attachment.id)) continue;
+        renamed.add(attachment.id);
+        const role = property === 'invoices' ? 'invoice' : 'itinerary';
+        attachment.name = C.uniqueFilename(C.attachFilename({ ...attachment, sourceName: attachment.sourceName || attachment.name }, claim, expense, role, state.settings), used);
+      }
+    }
+  }
 }
 
 async function copyExpense(id) {
   const claim = getClaim(), source = claim?.expenses.find(item => item.id === id); if (!source) return;
-  const copy = C.clone(source); copy.id = C.uuid(); const used = new Set(claim.expenses.flatMap(item => [...(item.invoices || []), ...(item.itineraries || [])]).map(file => file.name.toLowerCase()));
-  for (const property of ['invoices', 'itineraries']) {
-    copy[property] = [];
-    for (const file of source[property] || []) {
-      try {
+  const copies = [];
+  const saved = await editClaimAttachments(claim, async updated => {
+    const expense = updated.expenses.find(item => item.id === id);
+    const copy = { ...C.clone(expense), id: C.uuid(), invoices: [], itineraries: [] };
+    const used = new Set(claimAttachmentEntries(updated).map(entry => entry.file.name.toLowerCase()));
+    for (const property of ['invoices', 'itineraries']) {
+      for (const file of expense[property]) {
         const duplicate = await API.duplicateAttachment(file.storedName);
-        copy[property].push({ ...file, id: duplicate.id, storedName: duplicate.storedName, name: C.uniqueFilename(file.name, used) });
-      } catch (error) { showError(error); }
+        copies.push(duplicate);
+        copy[property].push({ ...file, ...duplicate, name: C.uniqueFilename(file.name, used) });
+      }
     }
-  }
-  claim.expenses.push(copy); C.syncLedger(claim); queueSave(); renderClaim();
+    updated.expenses.splice(updated.expenses.indexOf(expense) + 1, 0, copy);
+    return [];
+  });
+  if (!saved) await discardAttachments(copies);
 }
 
 function findInvoice(id) {
@@ -1460,110 +2602,201 @@ function findAttachmentByDOM(element) {
 }
 
 let hoverPreviewTimer = null;
-function scheduleAttachmentHover(chip) {
-  clearTimeout(hoverPreviewTimer);
+let hoverChip = null;
+let hoverPoint;
+function scheduleAttachmentHover(chip, event) {
   hideAttachmentHover();
+  hoverChip = chip;
+  moveAttachmentHover(event);
   hoverPreviewTimer = setTimeout(() => showAttachmentHover(chip), 180);
+}
+function moveAttachmentHover(event) {
+  if (event) hoverPoint = { x: event.clientX, y: event.clientY };
+  const card = document.querySelector('.attachment-hover-preview');
+  if (!card || !hoverPoint) return;
+  const { x, y } = hoverPoint;
+  const left = x + card.offsetWidth + 16 > innerWidth ? x - card.offsetWidth - 16 : x + 16;
+  card.style.left = `${Math.max(8, left)}px`;
+  card.style.top = `${Math.max(8, Math.min(innerHeight - card.offsetHeight - 8, y + 12))}px`;
 }
 function hideAttachmentHover() {
   clearTimeout(hoverPreviewTimer);
+  hoverChip = null;
   document.querySelector('.attachment-hover-preview')?.remove();
 }
 async function showAttachmentHover(chip) {
-  const found = findAttachmentByDOM(chip); if (!found) return;
+  const found = chip.isConnected && findAttachmentByDOM(chip); if (!found) return;
   const card = document.createElement('div'); card.className = 'attachment-hover-preview';
   card.innerHTML = `<strong>${escapeHTML(found.file.name)}</strong><div class="hover-canvas">正在预览…</div><small>${String(found.file.name).toLowerCase().endsWith('.pdf') ? '第 1 页 · 点击文件图标打开' : '点击文件图标打开'}</small>`;
   document.body.appendChild(card);
-  const rect = chip.getBoundingClientRect();
-  const width = card.offsetWidth, height = card.offsetHeight;
-  card.style.left = `${Math.max(8, Math.min(innerWidth - width - 8, rect.right + 16 > innerWidth - width ? rect.left - width - 16 : rect.right + 16))}px`;
-  card.style.top = `${Math.max(8, Math.min(innerHeight - height - 8, rect.top))}px`;
+  moveAttachmentHover();
   try {
     const data = await API.readAttachment(found.file.storedName); const bytes = new Uint8Array(data.data);
     const image = data.mime === 'application/pdf' ? await renderPdfPageData(bytes, 1) : (data.previewDataUrl || await renderImageData(bytes, data.mime));
     if (!card.isConnected) return;
-    card.querySelector('.hover-canvas').innerHTML = `<img src="${image}" alt="">`;
+    const canvas = card.querySelector('.hover-canvas');
+    canvas.innerHTML = `<img src="${attr(image)}" alt="">`;
+    canvas.querySelector('img').addEventListener('load', () => moveAttachmentHover(), { once: true });
   } catch (error) {
     if (card.isConnected) card.querySelector('.hover-canvas').textContent = '附件暂时无法预览';
   }
 }
 async function removeFoundAttachment(found) {
-  await API.deleteAttachment(found.file.storedName);
-  if (found.property === 'covers') found.claim.covers.splice(found.index, 1);
-  else found.expense[found.property].splice(found.index, 1);
-  C.syncLedger(found.claim); queueSave(); renderClaim();
+  return editClaimAttachments(found.claim, updated => {
+    if (found.property === 'covers') updated.covers = updated.covers.filter(file => file.id !== found.file.id);
+    else {
+      const expense = updated.expenses.find(item => item.id === found.expense.id);
+      if (!expense) return [];
+      expense[found.property] = expense[found.property].filter(file => file.id !== found.file.id);
+      if (found.property === 'invoices' && (expense.invoiceTotalLinked || expense.invoices.length)) C.synchronizeInvoiceTotal(expense);
+    }
+    return [found.file];
+  });
 }
-async function deleteAttachment(found) { await removeFoundAttachment(found); showToast('附件已删除'); }
+async function deleteAttachment(found) {
+  if (await removeFoundAttachment(found)) showToast('附件已删除');
+}
 
 async function deleteLedgerRow(id) {
   const claim = getClaim(), entry = claim?.invoiceLedgerEntries?.find(item => item.id === id); if (!entry) return;
-  const expense = claim.expenses.find(item => item.id === entry.expenseID); const invoice = expense?.invoices.find(item => item.id === entry.invoiceID);
-  if (invoice) { await API.deleteAttachment(invoice.storedName); expense.invoices = expense.invoices.filter(item => item.id !== invoice.id); }
-  claim.invoiceLedgerEntries = claim.invoiceLedgerEntries.filter(item => item.id !== id);
-  queueSave(); renderClaim();
+  return deleteLedgerRows(claim, [id]);
+}
+
+async function deleteLedgerRows(claim, ids) {
+  const selected = new Set(ids);
+  return editClaimAttachments(claim, updated => {
+    const invoiceIds = new Set(updated.invoiceLedgerEntries.filter(entry => selected.has(entry.id)).map(entry => entry.invoiceID));
+    const discarded = [];
+    updated.expenses = updated.expenses.filter(expense => {
+      const removed = expense.invoices.filter(invoice => invoiceIds.has(invoice.id));
+      if (!removed.length) return true;
+      discarded.push(...removed);
+      expense.invoices = expense.invoices.filter(invoice => !invoiceIds.has(invoice.id));
+      if (updated.kind === '出差' && !expense.invoices.length) {
+        discarded.push(...expense.itineraries);
+        return false;
+      }
+      C.synchronizeInvoiceTotal(expense);
+      return true;
+    });
+    return discarded;
+  });
 }
 async function deleteCheckedLedger() {
   const ids = [...state.checkedLedger]; if (!ids.length) return showToast('请先选择发票行', true);
   if (!confirm(`确定删除选中的 ${ids.length} 行发票吗？`)) return;
-  for (const id of ids) await deleteLedgerRow(id);
+  const claim = getClaim();
+  if (!claim || !await deleteLedgerRows(claim, ids)) return;
   state.checkedLedger.clear(); state.ledgerBatch = false; renderClaim();
 }
 function assignCheckedLedger() {
-  const claim = getClaim(), name = chooseBatchPerson(claim); if (!claim?.invoiceLedgerEntries || !name) return;
-  for (const entry of claim.invoiceLedgerEntries) if (state.checkedLedger.has(entry.id)) entry.claimant = name;
-  state.checkedLedger.clear(); queueSave({ main: true }); renderClaim();
+  const claim = getClaim();
+  if (!claim?.invoiceLedgerEntries) return;
+  const selected = claim.invoiceLedgerEntries.filter(entry => state.checkedLedger.has(entry.id));
+  confirmBatchPerson(claim, selected.length, '行', name => {
+    assignLedgerClaimants(claim, selected, name);
+    state.checkedLedger.clear();
+    queueSave({ sidebar: true });
+    renderClaim();
+  });
 }
 
+function assignLedgerClaimants(claim, rows, name) {
+  const invoiceIds = new Set(rows.map(entry => entry.invoiceID));
+  const affected = new Map(claim.expenses.filter(expense => expense.invoices.some(invoice => invoiceIds.has(invoice.id)))
+    .map(expense => [expense.id, expense]));
+  for (const expense of affected.values()) {
+    if (expense.invoices.every(invoice => invoiceIds.has(invoice.id))) expense.claimant = name;
+  }
+  const used = new Set(claimAttachmentEntries(claim).map(entry => entry.file)
+    .filter(file => !invoiceIds.has(file.id)).map(file => file.name.toLowerCase()));
+  for (const entry of rows) {
+    entry.claimant = name;
+    const expense = affected.get(entry.expenseID);
+    const file = expense?.invoices.find(item => item.id === entry.invoiceID);
+    if (file) file.name = C.uniqueFilename(C.attachFilename(file, claim, { ...expense, claimant: name }, 'invoice', state.settings), used);
+  }
+}
 async function copyLedgerRow(id) {
   const claim = getClaim(), entry = claim?.invoiceLedgerEntries?.find(item => item.id === id); if (!entry) return;
   const expense = claim.expenses.find(item => item.id === entry.expenseID), invoice = expense?.invoices.find(item => item.id === entry.invoiceID);
   if (!invoice) return;
-  try {
-    const duplicate = await API.duplicateAttachment(invoice.storedName); const used = new Set(claim.expenses.flatMap(item => item.invoices || []).map(item => item.name.toLowerCase()));
-    expense.invoices.push({ ...invoice, id: duplicate.id, storedName: duplicate.storedName, name: C.uniqueFilename(invoice.name, used) });
-    C.syncLedger(claim); queueSave(); renderClaim(); showToast('发票行已复制');
-  } catch (error) { showError(error); }
+  let duplicate;
+  const saved = await editClaimAttachments(claim, async updated => {
+    const target = updated.expenses.find(item => item.id === expense.id);
+    duplicate = await API.duplicateAttachment(invoice.storedName);
+    const copy = { ...invoice, ...duplicate };
+    const used = new Set(claimAttachmentEntries(updated).map(item => item.file.name.toLowerCase()));
+    copy.name = C.uniqueFilename(invoice.name, used);
+    let targetExpense = target;
+    if (updated.kind === '出差' && target.invoices.length === 1) {
+      targetExpense = { ...C.clone(target), id: C.uuid(), invoices: [], itineraries: [] };
+      updated.expenses.splice(updated.expenses.indexOf(target) + 1, 0, targetExpense);
+    }
+    targetExpense.invoices.push(copy);
+    C.synchronizeInvoiceTotal(targetExpense);
+    const rowIndex = updated.invoiceLedgerEntries.findIndex(item => item.id === id);
+    updated.invoiceLedgerEntries.splice(rowIndex + 1, 0, { ...entry, id: C.uuid(), expenseID: targetExpense.id, invoiceID: copy.id });
+    return [];
+  });
+  if (!saved && duplicate) await discardAttachments([duplicate]);
+
 }
 
 async function replaceLedgerRow(id) {
   const claim = getClaim(), entry = claim?.invoiceLedgerEntries?.find(item => item.id === id); if (!entry) return;
   const expense = claim.expenses.find(item => item.id === entry.expenseID); if (!expense) return;
-  try {
-    const raw = await API.importAttachments({ title: '替换发票' }); if (!raw.length) return;
-    showToast('正在识别替换发票…');
-    const files = await prepareImportedFiles(raw.slice(0, 1), expense.kind); const next = files[0];
-    const index = expense.invoices.findIndex(item => item.id === entry.invoiceID);
-    const previous = index >= 0 ? expense.invoices[index] : null;
-    if (previous) await API.deleteAttachment(previous.storedName);
-    if (index >= 0) expense.invoices[index] = next.attachment; else expense.invoices.push(next.attachment);
-    applyRecognition(expense, next); C.syncLedger(claim); queueSave(); renderClaim();
-  } catch (error) { showError(error); }
+  return replaceClaimAttachment(expense.id, 'invoice', entry.invoiceID);
 }
 
 async function importCover() {
   const claim = getClaim(); if (!claim) return;
-  try {
-    showToast('正在打开报销单选择器…');
-    const raw = await API.importAttachments({ title: '上传报销单' }); if (!raw.length) return;
-    const used = new Set((claim.covers || []).map(file => file.name.toLowerCase()));
-    for (const file of raw) { file.name = C.uniqueFilename(file.name, used); claim.covers.push(file); }
-    queueSave(); renderClaim();
-  } catch (error) { showError(error); }
+  let raw = [];
+  const saved = await editClaimAttachments(claim, async updated => {
+    raw = await API.importAttachments({ title: '上传报销单图片', coverImage: true });
+    if (!raw.length) return [];
+    const used = new Set(claimAttachmentEntries(updated).map(entry => entry.file.name.toLowerCase()));
+    for (const file of raw) {
+      const data = await API.readAttachment(file.storedName);
+      if (!data.previewDataUrl) await renderImageData(new Uint8Array(data.data), data.mime);
+      file.name = C.uniqueFilename(file.name, used);
+      updated.covers.push(file);
+    }
+    return [];
+  });
+  if (!saved) await discardAttachments(raw);
+
 }
 
 async function deleteCover(id) {
   const claim = getClaim(); if (!claim) return;
   const cover = (claim.covers || []).find(file => file.id === id); if (!cover) return;
-  await API.deleteAttachment(cover.storedName);
-  claim.covers = claim.covers.filter(file => file.id !== id);
-  queueSave(); renderClaim();
+  if (!confirm(`删除报销单 ${cover.name}？`)) return;
+  return editClaimAttachments(claim, updated => {
+    updated.covers = updated.covers.filter(file => file.id !== id);
+    return [cover];
+  });
+
 }
 
 function renameAttachment(found) {
-  openTextModal('重命名附件', '输入新的文件名', found.file.name, async value => {
-    const used = new Set(found.claim.expenses.flatMap(expense => [...(expense.invoices || []), ...(expense.itineraries || [])]).filter(file => file.id !== found.file.id).map(file => file.name.toLowerCase()));
-    found.file.name = C.uniqueFilename(value, used); queueSave(); closeModal(); renderClaim();
+  openTextModal('重命名附件', '输入新的文件名', found.file.name, value => {
+    const ext = found.file.name.match(/\.[^.]+$/)?.[0] || '';
+    let stem = value.trim();
+    if (ext && stem.toLowerCase().endsWith(ext.toLowerCase())) stem = stem.slice(0, -ext.length).trim();
+    if (!stem) return showToast('文件名不能为空', true);
+    setAttachmentName(found, stem, ext);
+    closeModal();
+    renderClaim();
   });
+}
+
+function setAttachmentName(found, stem, ext) {
+  if (`${stem}${ext}` === found.file.name) return;
+  const used = new Set(claimAttachmentEntries(found.claim).map(entry => entry.file)
+    .filter(file => file.id !== found.file.id).map(file => file.name.toLowerCase()));
+  found.file.name = C.uniqueFilename(`${C.sanitizeFilename(stem).slice(0, 100)}${ext}`, used);
+  queueSave();
 }
 async function copyAttachment(found) {
   try {
@@ -1580,15 +2813,27 @@ async function renameRecord(id) {
   });
 }
 async function deleteIds(ids) {
-  if (!ids.length) return;
-  if (!confirm(`确定删除选中的 ${ids.length} 条报销记录吗？附件文件也会一并删除。`)) return;
-  for (const id of ids) {
-    const claim = state.claims.find(item => item.id === id);
-    for (const file of claim?.expenses?.flatMap(expense => [...(expense.invoices || []), ...(expense.itineraries || [])]) || []) await API.deleteAttachment(file.storedName);
+  if (!ids.length || state.busy) return;
+  if (!confirm(`删除 ${ids.length} 条报销记录？\n所选记录、费用及其本地附件将一起删除。`)) return;
+  const selected = new Set(ids);
+  state.busy = true;
+  try {
+    await Promise.all(ids.map(flushClaimSave));
+    const deleted = state.claims.filter(item => selected.has(item.id));
+    await API.deleteClaims(ids);
+    state.claims = state.claims.filter(item => !selected.has(item.id));
+    if (selected.has(state.selectedId)) state.selectedId = filteredRecords()[0]?.id || null;
+    const retained = new Set(state.claims.flatMap(claim => claimAttachmentEntries(claim).map(entry => entry.file.storedName)));
+    await discardAttachments(deleted.flatMap(claim => claimAttachmentEntries(claim).map(entry => entry.file))
+      .filter(file => !retained.has(file.storedName)));
+    state.checked.clear();
+    state.batch = false;
+  } catch (error) {
+    showError(error);
+  } finally {
+    state.busy = false;
+    renderAll();
   }
-  await API.deleteClaims(ids); state.claims = state.claims.filter(item => !ids.includes(item.id));
-  if (ids.includes(state.selectedId)) { state.selectedId = state.claims[0]?.id || null; state.kindFilter = state.claims[0]?.kind || null; }
-  state.checked.clear(); state.batch = false; renderAll();
 }
 async function deleteChecked() { return deleteIds([...state.checked]); }
 
@@ -1612,7 +2857,7 @@ async function previewFile(scope, expenseId, fileId) {
 }
 
 async function openAttachmentPreview(claim, entries, index) {
-  previewState = { claim, entries, index, scale: 1, x: 0, y: 0, dragging: false, dataUrl: '', objectUrl: '' };
+  previewState = { entries, index, page: 1, pageCount: 1, scale: 1, x: 0, y: 0, dragging: false, request: 0 };
   openModal(`
     <div class="modal-card preview" style="position:relative">
       <div class="modal-header"><div><h2 id="preview-title">正在载入附件…</h2><p id="preview-subtitle"></p></div>
@@ -1621,6 +2866,7 @@ async function openAttachmentPreview(claim, entries, index) {
         <button class="btn icon-only" data-action="close-modal" title="关闭">${uiIcon('close')}</button>
       </div>
       <div class="preview-canvas-wrap" id="preview-canvas-wrap"><div class="spinner"></div></div>
+      <div class="preview-page-controls hidden" id="preview-page-controls"><button class="btn" data-action="preview-page" data-direction="-1">上一页</button><span aria-live="polite"></span><button class="btn" data-action="preview-page" data-direction="1">下一页</button></div>
       <button class="preview-nav previous" data-action="preview-previous" id="preview-previous">${uiIcon('chevronLeft')}</button>
       <button class="preview-nav next" data-action="preview-next" id="preview-next">${uiIcon('chevronRight')}</button>
     </div>`, true);
@@ -1629,25 +2875,44 @@ async function openAttachmentPreview(claim, entries, index) {
 }
 
 async function renderPreviewCurrent() {
-  if (!previewState) return;
-  const { entries, claim } = previewState; const entry = entries[previewState.index];
+  const preview = previewState;
+  if (!preview) return;
+  const { entries, index, page } = preview;
+  const request = ++preview.request;
+  const current = () => previewState === preview && preview.request === request;
+  const entry = entries[index];
   const title = document.getElementById('preview-title'), subtitle = document.getElementById('preview-subtitle'), wrap = document.getElementById('preview-canvas-wrap');
   if (!title || !wrap) return;
   title.textContent = entry.file.name;
   subtitle.textContent = `${entry.kind} · ${previewState.index + 1} / ${entries.length} · 滚轮缩放，拖动查看，双击适应窗口`;
   document.getElementById('preview-previous').style.display = entries.length > 1 ? '' : 'none';
   document.getElementById('preview-next').style.display = entries.length > 1 ? '' : 'none';
+  const controls = document.getElementById('preview-page-controls');
+  controls.classList.add('hidden');
   wrap.innerHTML = '<div class="spinner"></div>';
   try {
     const data = await API.readAttachment(entry.file.storedName);
     const bytes = new Uint8Array(data.data);
-    if (data.mime === 'application/pdf') previewState.dataUrl = await renderPdfPageData(bytes, 1);
-    else previewState.dataUrl = data.previewDataUrl || await renderImageData(bytes, data.mime);
-    previewState.scale = 1; previewState.x = 0; previewState.y = 0;
-    wrap.innerHTML = `<img id="preview-image" class="preview-canvas" draggable="false" src="${previewState.dataUrl}" alt="${attr(entry.file.name)}">`;
+    let dataUrl, pageCount = 1;
+    if (data.mime === 'application/pdf') {
+      const pdf = await openAttachmentPdf(bytes);
+      try {
+        pageCount = pdf.numPages;
+        if (!current()) return;
+        dataUrl = await renderPdfPageFromDocument(pdf, page);
+      } finally { await pdf.destroy(); }
+    } else dataUrl = data.previewDataUrl || await renderImageData(bytes, data.mime);
+    if (!current()) return;
+    preview.pageCount = pageCount;
+    preview.scale = 1; preview.x = 0; preview.y = 0;
+    controls.classList.toggle('hidden', pageCount < 2);
+    controls.querySelector('span').textContent = `第 ${page} / ${pageCount} 页`;
+    controls.querySelector('[data-direction="-1"]').disabled = page <= 1;
+    controls.querySelector('[data-direction="1"]').disabled = page >= pageCount;
+    wrap.innerHTML = `<img id="preview-image" class="preview-canvas" draggable="false" src="${attr(dataUrl)}" alt="${attr(entry.file.name)}">`;
     applyPreviewTransform();
   } catch (error) {
-    wrap.innerHTML = `<div class="preview-empty">无法读取附件：${escapeHTML(error.message || error)}</div>`;
+    if (current()) wrap.innerHTML = `<div class="preview-empty">无法读取附件：${escapeHTML(error.message || error)}</div>`;
   }
 }
 
@@ -1679,40 +2944,84 @@ function applyPreviewTransform() {
 async function navigatePreview(direction) {
   if (!previewState) return;
   previewState.index = (previewState.index + direction + previewState.entries.length) % previewState.entries.length;
+  previewState.page = 1;
+  previewState.pageCount = 1;
   await renderPreviewCurrent();
 }
 
-function downloadPreview() {
-  if (!previewState?.dataUrl) return;
+function navigatePreviewPage(direction) {
+  if (!previewState) return;
+  const page = previewState.page + direction;
+  if (page < 1 || page > previewState.pageCount) return;
+  previewState.page = page;
+  return renderPreviewCurrent();
+}
+
+async function downloadPreview() {
+  if (!previewState) return;
   const entry = previewState.entries[previewState.index];
-  const link = document.createElement('a'); link.href = previewState.dataUrl; link.download = entry.file.name || '附件';
-  document.body.appendChild(link); link.click(); link.remove();
+  try { await downloadAttachment(entry.file); }
+  catch (error) { showError(error); }
 }
 async function downloadAttachment(file) {
   const data = await API.readAttachment(file.storedName); const blob = new Blob([data.data], { type: data.mime });
   const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = file.name; document.body.appendChild(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-async function renderPdfPageData(bytes, pageNumber = 1, itinerary = false) {
+async function openAttachmentPdf(bytes) {
   if (!window.pdfjsLib) throw new Error('PDF 预览组件未加载');
   window.pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('vendor/pdf.worker.min.js', location.href).href;
-  const pdf = await window.pdfjsLib.getDocument({ data: bytes }).promise;
-  const page = await pdf.getPage(Math.min(pageNumber, pdf.numPages)); const base = page.getViewport({ scale: 1 });
-  const scale = Math.min(2, 1600 / base.width); const viewport = page.getViewport({ scale });
-  const canvas = document.createElement('canvas'); canvas.width = Math.ceil(viewport.width); canvas.height = Math.ceil(viewport.height);
-  await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
-  if (itinerary) formatItineraryCanvas(canvas);
-  return canvas.toDataURL('image/jpeg', .93);
+  const task = window.pdfjsLib.getDocument(pdfDocumentOptions(new Uint8Array(bytes)));
+  try {
+    return await task.promise;
+  } catch (error) {
+    await task.destroy?.();
+    throw error;
+  }
 }
-async function renderImageData(bytes, mime, itinerary = false) {
+
+async function renderPdfPageData(bytes, pageNumber = 1, itinerary = false) {
+  const pdf = await openAttachmentPdf(bytes);
+  try {
+    return await renderPdfPageFromDocument(pdf, pageNumber, itinerary);
+  } finally {
+    await pdf.destroy?.();
+  }
+}
+async function renderPdfPageFromDocument(pdf, pageNumber = 1, itinerary = false, printing = false) {
+  const page = await pdf.getPage(Math.min(pageNumber, pdf.numPages)); const base = page.getViewport({ scale: 1 });
+  const scale = printing ? Math.min(3.5, 2600 / Math.max(base.width, base.height)) : Math.min(2, 1600 / base.width);
+  try {
+    const canvas = await renderPdfCanvas(page, scale);
+    if (itinerary) formatItineraryCanvas(canvas);
+    return printing ? printBitmap(canvas) : canvas.toDataURL('image/jpeg', .93);
+  } finally {
+    await page.cleanup?.();
+  }
+}
+async function renderPdfCanvas(page, scale) {
+  const viewport = page.getViewport({ scale });
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil(viewport.width);
+  canvas.height = Math.ceil(viewport.height);
+  await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+  return canvas;
+}
+async function renderImageData(bytes, mime, itinerary = false, printing = false, longEdge = 2600) {
   const blob = new Blob([bytes], { type: mime }); const url = URL.createObjectURL(blob);
   try {
     const image = await new Promise((resolve, reject) => { const element = new Image(); element.onload = () => resolve(element); element.onerror = reject; element.src = url; });
-    const canvas = document.createElement('canvas'); const ratio = Math.min(1, 1600 / image.naturalWidth); canvas.width = image.naturalWidth * ratio; canvas.height = image.naturalHeight * ratio;
+    const canvas = document.createElement('canvas');
+    const ratio = printing ? Math.min(1, longEdge / Math.max(image.naturalWidth, image.naturalHeight)) : Math.min(1, 1600 / image.naturalWidth);
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * ratio));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * ratio));
     const context = canvas.getContext('2d'); context.fillStyle = 'white'; context.fillRect(0, 0, canvas.width, canvas.height); context.drawImage(image, 0, 0, canvas.width, canvas.height);
     if (itinerary) formatItineraryCanvas(canvas);
-    return canvas.toDataURL('image/jpeg', .93);
+    return printing ? printBitmap(canvas) : canvas.toDataURL('image/jpeg', .93);
   } finally { URL.revokeObjectURL(url); }
+}
+function printBitmap(canvas) {
+  return { dataUrl: canvas.toDataURL('image/png'), width: canvas.width, height: canvas.height };
 }
 function firstInkRow(canvas) {
   const context = canvas.getContext('2d', { willReadFrequently: true }); const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
@@ -1739,61 +3048,273 @@ function openSummaryModal(person = '总览') {
   renderSummaryModal(claim);
 }
 function renderSummaryModal(claim) {
-  const names = ['总览', ...C.personNames(claim).filter(Boolean)];
+  const trip = claim.kind === '出差';
+  const names = trip ? ['总览', ...C.personNames(claim).map(name => name ?? '未分配')] : ['总览'];
   const person = modalSummaryTab === '总览' ? null : modalSummaryTab;
   const text = C.summaryText(claim, person);
+  const expenses = person ? C.personExpenses(claim, person === '未分配' ? null : person) : claim.expenses;
+  const invoices = expenses.flatMap(expense => expense.invoices);
+  const total = person ? expenses.reduce((sum, expense) => sum + C.expenseTotal(expense, claim), 0) : C.claimTotal(claim);
+  const face = invoices.reduce((sum, invoice) => sum + Number(invoice.amount || 0), 0);
+  const copy = iconLabel('copy', person ? '复制个人清单' : '复制总览');
   openModal(`<div class="modal-card">
-    <div class="modal-header"><div><h2>报销清单预览</h2><p>${escapeHTML(claim.title)} · ${escapeHTML(claim.savedStatus)}</p></div><button class="btn icon-only" data-action="copy-summary" data-text="${attr(text)}" title="复制清单">${uiIcon('copy')}</button><button class="btn icon-only" data-action="close-modal" title="关闭">${uiIcon('close')}</button></div>
-    <div class="modal-body"><div class="modal-tabs">${names.map(name => `<button class="modal-tab ${modalSummaryTab === name ? 'active' : ''}" data-modal-tab="${attr(name)}">${escapeHTML(name)}</button>`).join('')}</div><div class="summary-paper">${escapeHTML(text)}</div></div>
+    <div class="modal-header"><div><h2>报销清单预览</h2><p>${escapeHTML(claim.title)} · ${escapeHTML(claim.savedStatus)}</p></div><button class="btn summary-copy" data-action="copy-summary" data-text="${attr(text)}" title="复制清单">${copy}</button><button class="btn icon-only" data-action="close-modal" title="关闭">${uiIcon('close')}</button></div>
+    <div class="modal-body"><div class="summary-modal-toolbar"><div class="modal-tabs">${names.map(name => `<button class="modal-tab ${modalSummaryTab === name ? 'active' : ''}" data-modal-tab="${attr(name)}">${escapeHTML(name)}</button>`).join('')}</div>
+    <div class="summary-modal-totals"><strong>${C.formatMoney(total)}</strong><small>${invoices.length} 份发票 · 票面 ${C.formatMoney(face)}</small></div></div><div class="summary-paper">${escapeHTML(text)}</div></div>
   </div>`);
   document.querySelectorAll('[data-modal-tab]').forEach(tab => tab.addEventListener('click', () => { modalSummaryTab = tab.dataset.modalTab; renderSummaryModal(claim); }));
 }
 
 function openFormPreview() {
   const claim = getClaim(); if (!claim) return;
-  if (claim.kind !== '出差') return openReimbursementFormPreview(claim);
-  const names = C.personNames(claim).filter(Boolean);
-  modalSummaryTab = names[0] || '总览';
-  renderFormModal(claim);
+  if (claim.kind === '出差') renderTripFormPreview(claim);
+  else openReimbursementFormPreview(claim);
 }
 
 function openReimbursementFormPreview(claim) {
   const dateKey = C.reimbursementDates(claim).sort().at(-1) || C.dayKey(claim.updatedAt);
   const dateParts = dateKey.split('-');
   const date = dateParts.length === 3 ? `${dateParts[0]}年${dateParts[1]}月${dateParts[2]}日` : dateKey;
-  const purpose = claim.reimbursementPurpose || '';
+  const purpose = C.ledgerPurpose(claim);
   const names = C.personNames(claim).filter(Boolean);
   const claimant = names.join('、');
   const total = C.claimTotal(claim);
-  openModal(`<div class="modal-card reimbursement-preview"><div class="modal-header"><div><h2>报销单预览</h2><p>可选中文字复制，金额按当前记录计算</p></div><button class="btn icon-only" data-action="copy-form" title="复制">${uiIcon('copy')}</button><button class="btn icon-only" data-action="close-modal">${uiIcon('close')}</button></div><div class="modal-body"><div class="reimbursement-paper"><h1>原 始 凭 证 粘 贴 单</h1><p>年    月    日：${escapeHTML(date)}</p><div class="reimbursement-grid"><div class="paste-area">凭证粘贴处</div><div class="purpose-title">用途</div><div class="purpose-value">${escapeHTML(purpose)}</div><div class="amount-title">合计人民币<br>（大写）</div><div class="amount-value">${escapeHTML(C.chineseMoney(total))}</div><div class="claimant-value">制单及领款人：${escapeHTML(claimant)}</div></div></div></div></div>`);
-  document.querySelector('[data-action="copy-form"]')?.addEventListener('click', () => { API.copyText(`原始凭证粘贴单\n日期：${date}\n用途：${purpose}\n合计：${C.formatMoney(total)}\n${C.chineseMoney(total)}\n制单及领款人：${claimant}`); showToast('报销单内容已复制'); });
-}
-function renderFormModal(claim) {
-  const person = modalSummaryTab === '总览' ? (claim.travelerNames?.[0] || null) : modalSummaryTab;
-  const expenses = person ? C.personExpenses(claim, person) : claim.expenses;
-  const total = claim.kind === '补助' ? C.claimTotal(claim) : expenses.reduce((sum, expense) => sum + C.expenseTotal(expense, claim), 0);
-  const names = C.personNames(claim).filter(Boolean);
-  const groups = {};
-  for (const expense of expenses) groups[expense.kind] = (groups[expense.kind] || 0) + C.expenseTotal(expense, claim);
-  openModal(`<div class="modal-card">
-    <div class="modal-header"><div><h2>报销单预览</h2><p>可选中文字复制，金额按当前记录计算</p></div><button class="btn icon-only" data-action="copy-form" title="复制">${uiIcon('copy')}</button><button class="btn icon-only" data-action="close-modal">${uiIcon('close')}</button></div>
-    <div class="modal-body"><div class="modal-tabs">${names.map(name => `<button class="modal-tab ${person === name ? 'active' : ''}" data-form-person="${attr(name)}">${escapeHTML(name)}</button>`).join('')}</div>
-      <div class="summary-paper" style="white-space:normal;background:white;padding:28px;line-height:1.9">
-        <h2 style="text-align:center;font-size:22px;letter-spacing:8px;margin-bottom:22px">差旅费报销单</h2>
-        <div style="display:grid;grid-template-columns:100px 1fr 100px 1fr;border:1px solid #aaa;border-bottom:0"><div style="padding:8px;background:#f7f8fa">部门</div><div style="padding:8px">${escapeHTML(claim.department || '')}</div><div style="padding:8px;background:#f7f8fa">报销人</div><div style="padding:8px">${escapeHTML(person || '')}</div></div>
-        <div style="display:grid;grid-template-columns:100px 1fr;border:1px solid #aaa;border-bottom:0"><div style="padding:8px;background:#f7f8fa">出差事由</div><div style="padding:8px">${escapeHTML(claim.tripPurpose || '')}</div></div>
-        <div style="display:grid;grid-template-columns:100px 1fr;border:1px solid #aaa"><div style="padding:8px;background:#f7f8fa">日期</div><div style="padding:8px">${escapeHTML(C.personDates(claim, person).join('、') || '')}</div></div>
-        <table class="data-table" style="min-width:0;margin-top:14px"><thead><tr><th>类别</th><th>金额</th></tr></thead><tbody>${Object.entries(groups).map(([kind, amount]) => `<tr><td>${escapeHTML(kind)}</td><td>${C.formatMoney(amount)}</td></tr>`).join('')}</tbody></table>
-        <div style="display:flex;justify-content:flex-end;gap:16px;margin-top:16px"><strong>合计：${C.formatMoney(total)}</strong><strong>${C.chineseMoney(total)}</strong></div>
-        <p style="margin-top:20px;color:#738096">备注：${escapeHTML(claim.note || '无')}</p>
+  openModal(`<div class="modal-card reimbursement-preview">
+    ${formPreviewHeader()}
+    <div class="modal-body form-preview-body"><div class="form-preview-stage" data-form-zoom="1">
+      <div class="reimbursement-paper">
+        <h1>原 始 凭 证 粘 贴 单</h1>
+        <p>年    月    日：${escapeHTML(date)}</p>
+        <div class="reimbursement-grid">
+          <div class="paste-area">凭证粘贴处</div>
+          <div class="purpose-block"><strong>用途</strong><div><span>${escapeHTML(purpose)}</span></div></div>
+          <div class="amount-title">合计人民币<br>（大写）</div>
+          <div class="amount-value">${escapeHTML(C.chineseMoney(total))}</div>
+          <div class="claimant-value"><span>制单及领款人：${escapeHTML(claimant)}</span></div>
+        </div>
       </div>
-    </div>
+    </div><p class="form-preview-hint">滚轮缩放 · 拖动空白处或按住空格平移 · 拖选文字后 Ctrl+C 复制</p></div>
   </div>`);
-  document.querySelectorAll('[data-form-person]').forEach(tab => tab.addEventListener('click', () => { modalSummaryTab = tab.dataset.formPerson; renderFormModal(claim); }));
-  document.querySelector('[data-action="copy-form"]')?.addEventListener('click', () => {
-    API.copyText(`差旅费报销单\n部门：${claim.department || ''}\n报销人：${person || ''}\n出差事由：${claim.tripPurpose || ''}\n日期：${C.personDates(claim, person).join('、')}\n适用金额：${C.formatMoney(total)}\n${C.chineseMoney(total)}`);
-    showToast('报销单内容已复制');
+  bindFormPreviewActions(claim.title);
+}
+
+function formPreviewHeader() {
+  return `<div class="modal-header form-preview-header"><h2>报销单预览</h2><div class="header-actions">
+    <button class="btn icon-only" data-form-zoom-action="out" title="缩小" aria-label="缩小">${uiIcon('zoomOut')}</button>
+    <button class="btn icon-only" data-form-zoom-action="in" title="放大" aria-label="放大">${uiIcon('zoomIn')}</button>
+    <button class="btn icon-only" data-form-zoom-action="fit" title="适应窗口" aria-label="适应窗口">${uiIcon('fit')}</button>
+    <button class="btn icon-only" data-form-save title="另存为图片" aria-label="另存为图片">${uiIcon('download')}</button>
+    <button class="btn icon-only" data-action="close-modal" title="关闭" aria-label="关闭">${uiIcon('close')}</button>
+  </div></div>`;
+}
+
+function bindFormPreviewActions(title) {
+  const stage = document.querySelector('.form-preview-stage');
+  const paper = stage?.querySelector('.reimbursement-paper, .trip-form-paper');
+  if (!stage || !paper) return;
+  const saveButton = document.querySelector('[data-form-save]');
+  saveButton.disabled = !API.saveFormImage;
+  const saveImage = async () => {
+    if (saveButton.disabled) return;
+    saveButton.disabled = true;
+    try {
+      const copy = paper.cloneNode(true);
+      copy.style.removeProperty('zoom');
+      if (await API.saveFormImage({ title, markup: copy.outerHTML })) showToast('报销单图片已保存');
+    } catch (error) {
+      showError(error);
+    } finally {
+      saveButton.disabled = false;
+    }
+  };
+  saveButton.addEventListener('click', saveImage);
+  const selectForm = () => {
+    stage.focus({ preventScroll: true });
+    const selection = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(paper);
+    selection.removeAllRanges();
+    selection.addRange(range);
+  };
+  stage.addEventListener('mousedown', event => {
+    if (event.button === 2) event.preventDefault();
   });
+  stage.addEventListener('contextmenu', event => {
+    event.preventDefault();
+    event.stopPropagation();
+    closeContextMenu();
+    const selection = window.getSelection();
+    const text = paper.contains(selection.anchorNode) && paper.contains(selection.focusNode) ? selection.toString() : '';
+    contextMenu = document.createElement('div');
+    contextMenu.className = 'context-menu';
+    contextMenu.innerHTML = `<button data-form-context="copy" ${text ? '' : 'disabled'}>${iconLabel('copy', '复制')}</button>
+      <button data-form-context="all">${iconLabel('selectAll', '全选')}</button>
+      <button data-form-context="save" ${saveButton.disabled ? 'disabled' : ''}>${iconLabel('download', '保存')}</button>`;
+    contextMenu.addEventListener('click', async click => {
+      const action = click.target.closest('[data-form-context]')?.dataset.formContext;
+      if (!action) return;
+      closeContextMenu();
+      if (action === 'all') selectForm();
+      if (action === 'save') await saveImage();
+      if (action === 'copy') {
+        try { await API.copyText(text); } catch (error) { showError(error); }
+      }
+    });
+    document.body.appendChild(contextMenu);
+    positionContextMenu(event);
+  });
+  const setScale = value => {
+    const scale = Math.max(.45, Math.min(1.6, value));
+    stage.dataset.formZoom = String(scale);
+    paper.style.zoom = String(scale);
+  };
+  for (const text of paper.querySelectorAll('.purpose-block > div > span, .claimant-value > span')) {
+    const size = parseFloat(getComputedStyle(text).fontSize);
+    const height = text.parentElement.clientHeight - 20;
+    for (let factor = 1; text.offsetHeight > height && factor > .65;) {
+      factor = Math.max(.65, factor - .05);
+      text.style.fontSize = `${size * factor}px`;
+    }
+  }
+  const fit = () => {
+    paper.style.zoom = '1';
+    const available = Math.max(1, stage.clientWidth - 24);
+    setScale(Math.min(1, available / paper.offsetWidth));
+  };
+  requestAnimationFrame(fit);
+  stage.tabIndex = 0;
+  stage.setAttribute('aria-label', '报销单预览画布');
+  stage.addEventListener('wheel', event => {
+    event.preventDefault();
+    const previous = Number(stage.dataset.formZoom);
+    const rect = stage.getBoundingClientRect();
+    const x = event.clientX - rect.left, y = event.clientY - rect.top;
+    const left = stage.scrollLeft, top = stage.scrollTop;
+    setScale(previous * (event.deltaY < 0 ? 1.12 : 1 / 1.12));
+    const ratio = Number(stage.dataset.formZoom) / previous;
+    stage.scrollTo((left + x) * ratio - x, (top + y) * ratio - y);
+  }, { passive: false });
+  stage.addEventListener('keydown', event => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
+      event.preventDefault();
+      selectForm();
+      return;
+    }
+    if (event.code !== 'Space') return;
+    event.preventDefault();
+    stage.classList.add('form-pan-ready');
+  });
+  stage.addEventListener('keyup', event => {
+    if (event.code === 'Space') stage.classList.remove('form-pan-ready');
+  });
+  stage.addEventListener('blur', () => stage.classList.remove('form-pan-ready'));
+  let pan;
+  stage.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || (event.target !== stage && !stage.classList.contains('form-pan-ready'))) return;
+    event.preventDefault();
+    stage.focus();
+    pan = { x: event.clientX, y: event.clientY, left: stage.scrollLeft, top: stage.scrollTop };
+    stage.setPointerCapture(event.pointerId);
+  });
+  stage.addEventListener('pointermove', event => {
+    if (pan) stage.scrollTo(pan.left + pan.x - event.clientX, pan.top + pan.y - event.clientY);
+  });
+  stage.addEventListener('lostpointercapture', () => { pan = null; });
+  document.querySelectorAll('[data-form-zoom-action]').forEach(button => button.addEventListener('click', () => {
+    const current = Number(stage?.dataset.formZoom || 1);
+    const action = button.dataset.formZoomAction;
+    if (action === 'fit') fit();
+    else setScale(action === 'in' ? current + .1 : current - .1);
+  }));
+}
+
+function renderTripFormPreview(claim) {
+  const data = tripFormPreviewData(claim);
+  const dateKey = C.dayKey(claim.updatedAt ?? claim.createdAt);
+  const [year, month, day] = dateKey.split('-');
+  const weights = [30, 30, 58, 95, 30, 30, 58, 95, 52, 46, 76, 28, 28, 28, 42, 72, 28, 28, 28, 76, 110, 46, 76];
+  const totalWeight = weights.reduce((sum, value) => sum + value, 0);
+  const columns = weights.map(weight => `<col style="width:${(weight / totalWeight * 100).toFixed(3)}%">`).join('');
+  const row = index => {
+    const leg = data.legs[index];
+    const other = data.otherCosts[index];
+    const values = Array(23).fill('');
+    if (leg) {
+      const departure = C.railDay(leg.departureTime), arrival = C.effectiveArrivalDate(leg);
+      const parts = day => day ? [Number(day.slice(5, 7)), Number(day.slice(8, 10)), ''] : ['', '', ''];
+      values.splice(0, 8, ...parts(departure), leg.origin || '', ...parts(arrival), leg.destination || '');
+      values[8] = leg.kind; values[9] = leg.invoices.length || ''; values[10] = previewMoney(leg.amount);
+    }
+    if (index === 0) values[15] = previewMoney(data.subsidy);
+    if (other) { values[20] = other.title; values[21] = other.count || ''; values[22] = previewMoney(other.amount); }
+    return `<tr>${values.map(value => `<td>${escapeHTML(String(value))}</td>`).join('')}</tr>`;
+  };
+  openModal(`<div class="modal-card reimbursement-preview trip-form-preview">
+    ${formPreviewHeader()}
+    <div class="modal-body form-preview-body"><div class="form-preview-stage" data-form-zoom="1">
+      <div class="trip-form-paper">
+        <h1>出 差 旅 费 报 销 单</h1>
+        <p class="trip-form-date">报销日期：<time datetime="${dateKey}">${year}年${month}月${day}日</time></p>
+        <div class="trip-form-meta"><span>部门</span><strong>${escapeHTML(claim.department || '')}</strong><span>出差人</span><strong>${escapeHTML(data.name)}</strong><span>出差事由</span><strong>${escapeHTML(claim.tripPurpose || '')}</strong></div>
+        <table class="trip-form-table"><colgroup>${columns}</colgroup><thead>
+          <tr><th colspan="4">出　发</th><th colspan="4">到　达</th><th rowspan="2">交通<br>工具</th><th rowspan="2">单据<br>张数</th><th rowspan="2">车船费</th><th colspan="5">途中补贴</th><th colspan="4">住勤费</th><th colspan="3">其他费用</th></tr>
+          <tr><th>月</th><th>日</th><th>时</th><th>地点</th><th>月</th><th>日</th><th>时</th><th>地点</th><th>早</th><th>中</th><th>晚</th><th>夜间</th><th>金额</th><th>早</th><th>中</th><th>晚</th><th>金额</th><th>项目</th><th>单据</th><th>金额</th></tr>
+        </thead><tbody>${Array.from({ length: data.rowCount }, (_, index) => row(index)).join('')}</tbody>
+        <tfoot><tr><th colspan="9">合　　计</th><td>${data.legInvoiceCount || ''}</td><td>${previewMoney(data.fare)}</td><td></td><td></td><td></td><td></td><td>${previewMoney(data.subsidy)}</td><td></td><td></td><td></td><td></td><td></td><td>${data.otherCount || ''}</td><td>${previewMoney(data.otherTotal)}</td></tr></tfoot></table>
+        <div class="trip-form-summary-row">
+          <div class="trip-form-total-row"><strong>报销<br>总额</strong><strong>人民币<br>（大写）</strong><span>${escapeHTML(C.chineseMoney(data.total))}</span><b>¥ ${C.inputMoney(data.total)}</b></div>
+          <div class="trip-form-payment-row"><span>预支旅费：________月________日</span><span>补领不足：________</span><span>归还多余：________</span></div>
+        </div>
+        <div class="trip-form-signatures"><span>主管：________________</span><span>审核：________________</span><span>报销人：${escapeHTML(data.name)}</span></div>
+        ${claim.note ? `<p class="trip-form-note">备注：${escapeHTML(claim.note)}</p>` : ''}
+      </div>
+    </div><p class="form-preview-hint">滚轮缩放 · 拖动空白处或按住空格平移 · 拖选文字后 Ctrl+C 复制</p></div>
+  </div>`);
+  bindFormPreviewActions(claim.title);
+}
+
+function previewMoney(cents) { return Number(cents || 0) ? C.inputMoney(cents) : ''; }
+
+function tripFormPreviewData(claim) {
+  const expenses = claim.expenses || [];
+  const sourceLegs = expenses.filter(expense => ['火车', '飞机'].includes(expense.kind))
+    .sort((left, right) => (C.railDay(left.departureTime) || '9999').localeCompare(C.railDay(right.departureTime) || '9999'));
+  const trains = new Map(), legs = [];
+  for (const expense of sourceLegs) {
+    const departure = C.railDay(expense.departureTime), arrival = C.effectiveArrivalDate(expense);
+    const origin = expense.origin?.trim(), destination = expense.destination?.trim();
+    const key = expense.kind === '火车' && departure && arrival && origin && destination
+      ? JSON.stringify([departure, arrival, origin, destination]) : null;
+    const amount = C.expenseTotal(expense, claim);
+    const existing = key && trains.get(key);
+    if (existing) {
+      existing.amount += amount;
+      existing.invoices.push(...expense.invoices);
+    } else {
+      const leg = { ...expense, invoices: [...expense.invoices], amount };
+      if (key) trains.set(key, leg);
+      legs.push(leg);
+    }
+  }
+  const otherKinds = [['行李费', null], ['市内车费', '打车'], ['住宿费', '住宿'], ['邮电费', null], ['不买卧铺补贴', null]];
+  const otherCosts = otherKinds.map(([title, kind]) => {
+    const items = expenses.filter(expense => expense.kind === kind);
+    return { title, count: items.reduce((sum, expense) => sum + (expense.invoices || []).length, 0), amount: items.reduce((sum, expense) => sum + C.expenseTotal(expense, claim), 0) };
+  });
+  const subsidy = expenses.filter(expense => expense.kind === '出差补助')
+    .reduce((sum, expense) => sum + C.expenseTotal(expense, claim), 0);
+  const names = C.uniqueNames([...(claim.travelerNames || []), ...expenses.map(expense => expense.claimant).filter(Boolean)]);
+  return {
+    legs, otherCosts,
+    rowCount: Math.max(7, legs.length, otherCosts.length),
+    name: names.join('、'),
+    total: C.claimTotal(claim),
+    fare: legs.reduce((sum, expense) => sum + expense.amount, 0),
+    legInvoiceCount: legs.reduce((sum, expense) => sum + expense.invoices.length, 0),
+    subsidy,
+    otherTotal: otherCosts.reduce((sum, cost) => sum + cost.amount, 0),
+    otherCount: otherCosts.reduce((sum, cost) => sum + cost.count, 0)
+  };
 }
 
 function openTextModal(title, subtitle, value, save) {
@@ -1803,85 +3324,114 @@ function openTextModal(title, subtitle, value, save) {
   document.getElementById('text-modal-save').addEventListener('click', commit); input.addEventListener('keydown', event => { if (event.key === 'Enter') commit(); });
 }
 
+async function runExport(message, exportFile) {
+  if (state.busy) return;
+  const app = document.getElementById('app'), progress = document.getElementById('export-progress');
+  state.busy = true;
+  app.inert = true;
+  progress.classList.remove('hidden');
+  try {
+    if (await exportFile()) showToast(message);
+  } catch (error) {
+    showError(error);
+  } finally {
+    state.busy = false;
+    app.inert = false;
+    progress.classList.add('hidden');
+    if (getClaim()) updateClaimHeader(getClaim());
+  }
+}
+
 async function exportLedger() {
   const claim = getClaim(); if (!claim) return;
-  const rows = sortedLedgerRows(claim).map(row => ({
-    date: row.date, claimant: row.claimant, number: row.invoice?.number || '', invoiceAmount: row.invoice?.amount || 0,
-    reimbursementAmount: row.reimbursementAmount || 0, detail: row.detail, purpose: row.purpose
-  }));
-  try {
-    const destination = await API.exportLedger({ defaultName: claim.title, rows });
-    if (destination) showToast('报销清单已导出');
-  } catch (error) { showError(error); }
+  return runExport('报销清单已导出', async () => {
+    await flushClaimSave(claim.id);
+    const rows = C.ledgerRows(claim).map(row => ({
+      date: row.date, claimant: row.claimant, number: row.invoice?.number || '', invoiceAmount: row.invoice?.amount || 0,
+      reimbursementAmount: row.reimbursementAmount || 0, detail: row.detail, purpose: row.purpose
+    }));
+    return API.exportLedger({ defaultName: claim.title, rows });
+  });
 }
 
 async function exportInvoices(claim) {
   if (!claim) return;
-  const files = claimAttachmentEntries(claim).map(entry => ({ name: entry.file.name, storedName: entry.file.storedName }));
+  if (!C.invoiceCount(claim) || state.busy) return;
+  const files = claimAttachmentEntries(claim).filter(entry => entry.role !== 'cover')
+    .map(entry => ({ name: entry.file.name, storedName: entry.file.storedName }));
   if (!files.length) return showToast('当前记录没有可导出的附件', true);
-  try {
-    const destination = await API.exportAttachmentZip({ defaultName: `${claim.title}-发票文件`, files });
-    if (destination) showToast('发票文件已导出');
-  } catch (error) { showError(error); }
+  return runExport('发票文件已导出', async () => {
+    await flushClaimSave(claim.id);
+    const folder = claim.title?.trim() || '附件';
+    return API.exportAttachmentZip({ defaultName: `${folder}-发票`, folder, files });
+  });
 }
 
 async function exportInvoicesAll() {
-  const files = state.claims.flatMap(claim => claimAttachmentEntries(claim).map(entry => ({ name: `${C.sanitizeFilename(claim.title)}-${entry.file.name}`, storedName: entry.file.storedName })));
+  const files = state.claims.flatMap(claim => claimAttachmentEntries(claim).filter(entry => entry.role !== 'cover')
+    .map(entry => ({ name: `${C.sanitizeFilename(claim.title)}-${entry.file.name}`, storedName: entry.file.storedName })));
   if (!files.length) return showToast('没有可导出的附件', true);
-  try { const destination = await API.exportAttachmentZip({ defaultName: '全部报销发票', files }); if (destination) showToast('全部发票已导出'); }
-  catch (error) { showError(error); }
+  return runExport('全部发票已导出', async () => {
+    await Promise.all(state.claims.map(claim => flushClaimSave(claim.id)));
+    return API.exportAttachmentZip({ defaultName: '全部报销发票', files });
+  });
 }
 
 async function exportPrint(claim) {
-  if (!claim) return;
-  try {
-    showToast('正在生成打印文档，请稍候…');
+  if (!claim || state.busy || !C.invoiceCount(claim)) return;
+  return runExport('打印文档已导出', async () => {
+    await flushClaimSave(claim.id);
     const pages = await preparePrintPages(claim);
     if (!pages.length) return showToast('当前记录没有可打印的附件', true);
-    const destination = await API.exportPrintDocx({ defaultName: claim.title, pages });
-    if (destination) showToast('打印文档已导出');
-  } catch (error) { showError(error); }
+    return API.exportPrintDocx({ defaultName: claim.title, pages });
+  });
 }
 
 async function exportPrintAll() {
-  try {
+  return runExport('打印文档已导出', async () => {
+    await Promise.all(state.claims.map(claim => flushClaimSave(claim.id)));
     const pages = [];
     for (const claim of state.claims) pages.push(...await preparePrintPages(claim));
     if (!pages.length) return showToast('没有可打印的附件', true);
-    const destination = await API.exportPrintDocx({ defaultName: '报销发票汇总', pages });
-    if (destination) showToast('打印文档已导出');
-  } catch (error) { showError(error); }
+    return API.exportPrintDocx({ defaultName: '报销发票汇总', pages });
+  });
+}
+
+async function renderInvoiceImage(data, itinerary = false, longEdge) {
+  if (data.previewDataUrl) {
+    const bytes = await (await fetch(data.previewDataUrl)).arrayBuffer();
+    return renderImageData(bytes, 'image/png', itinerary, true, longEdge);
+  }
+  return renderImageData(data.data, data.mime, itinerary, true, longEdge);
+}
+
+async function preparePrintFile(data, entry) {
+  const images = [];
+  if (data.mime === 'application/pdf') {
+    const pdf = await openAttachmentPdf(data.data);
+    try {
+      for (let page = 1; page <= pdf.numPages; page++) images.push(await renderPdfPageFromDocument(pdf, page, entry.role === 'itinerary', true));
+    } finally {
+      await pdf.destroy?.();
+    }
+  } else {
+    images.push(await renderInvoiceImage(data, entry.role === 'itinerary'));
+  }
+  return images.flatMap((image, index) => {
+    const title = images.length > 1 ? `${entry.file.name} · 第 ${index + 1} 页` : entry.file.name;
+    const placement = { ...image, title };
+    return entry.kind === '火车' && entry.role === 'invoice' ? [placement, placement] : [placement];
+  });
 }
 
 async function preparePrintPages(claim) {
-  const entries = claimAttachmentEntries(claim);
   const pages = [];
-  for (const entry of entries) {
-    const data = await API.readAttachment(entry.file.storedName); const bytes = new Uint8Array(data.data);
-    let images = [];
-    if (data.mime === 'application/pdf') {
-      if (!window.pdfjsLib) throw new Error('PDF 打印组件未加载');
-      window.pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('vendor/pdf.worker.min.js', location.href).href;
-      const pdf = await window.pdfjsLib.getDocument({ data: bytes }).promise;
-      for (let page = 1; page <= pdf.numPages; page++) images.push(await renderPdfPageData(bytes, page, entry.role === 'itinerary'));
-    } else {
-      images.push(await renderImageData(bytes, data.mime, entry.role === 'itinerary'));
-    }
-    if (entry.kind === '火车' && entry.role === 'invoice') images = [...images, ...images];
-    for (const dataUrl of images) pages.push({ dataUrl, ...(await fitPrintImage(dataUrl)) });
+  for (const entry of claimAttachmentEntries(claim)) {
+    const data = await API.readAttachment(entry.file.storedName);
+    pages.push(...await preparePrintFile(data, entry));
   }
   return pages;
 }
-async function imageDimensions(dataUrl) {
-  return new Promise((resolve, reject) => { const image = new Image(); image.onload = () => resolve({ width: image.naturalWidth, height: image.naturalHeight }); image.onerror = reject; image.src = dataUrl; });
-}
-async function fitPrintImage(dataUrl) {
-  const size = await imageDimensions(dataUrl); const ratio = size.width / size.height;
-  let width = 690, height = width / ratio;
-  if (height > 350) { height = 350; width = height * ratio; }
-  return { width: Math.round(width), height: Math.round(height) };
-}
-
 function toggleLedgerSort(column) {
   if (column === 'sequence') return;
   if (state.ledgerSort.column !== column) state.ledgerSort = { column, ascending: true };
@@ -1898,15 +3448,72 @@ function openModal(content, preview = false) {
   if (preview) root.querySelector('.modal-card')?.classList.add('preview');
 }
 function closeModal() {
-  if (pendingImportReview) { const resolve = pendingImportReview; pendingImportReview = null; resolve(false); }
-  if (pendingImportClaimant) { const resolve = pendingImportClaimant; pendingImportClaimant = null; resolve(null); }
+  if (!dismissUtility()) return;
+  closeContextMenu();
   const root = document.getElementById('modal-root');
   if (previewState?.objectUrl) URL.revokeObjectURL(previewState.objectUrl);
   previewState = null;
   root.classList.add('hidden'); root.innerHTML = ''; document.getElementById('modal-backdrop').classList.add('hidden');
 }
 
+function bindCloseConfirmation() {
+  const dialog = document.getElementById('close-confirmation');
+  const status = document.getElementById('close-confirmation-status');
+  const buttons = [...dialog.querySelectorAll('[data-close-confirmation]')];
+  let responding = false;
+  const showStatus = (message, error = false) => {
+    status.textContent = message;
+    status.hidden = !message;
+    status.classList.toggle('error', error);
+  };
+  const respond = async close => {
+    if (!dialog.open || responding) return;
+    if (close && state.busy) {
+      showStatus('请等待当前操作完成后再确认关闭。');
+      return;
+    }
+    responding = true;
+    buttons.forEach(button => { button.disabled = true; });
+    try {
+      if (close) {
+        const ids = new Set([...pendingSaves.keys(), ...activeSaves.keys(), ...failedSaves]);
+        if (ids.size) {
+          showStatus('正在保存修改…');
+          await Promise.all([...ids].map(flushClaimSave));
+        }
+      }
+      const accepted = await API.respondToCloseConfirmation(close);
+      if (!close || !accepted) dialog.close();
+    } catch (error) {
+      showStatus(error.message || String(error), true);
+    } finally {
+      responding = false;
+      buttons.forEach(button => { button.disabled = false; });
+    }
+  };
+  API.onCloseConfirmationRequested?.(() => {
+    if (dialog.open) return;
+    closeContextMenu();
+    showStatus('');
+    dialog.showModal();
+  });
+  buttons.forEach(button => {
+    button.addEventListener('click', () => respond(button.dataset.closeConfirmation === 'close'));
+  });
+  dialog.addEventListener('cancel', event => {
+    event.preventDefault();
+    respond(false);
+  });
+  dialog.addEventListener('click', event => {
+    if (event.target !== dialog) return;
+    const { left, right, top, bottom } = dialog.getBoundingClientRect();
+    if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) respond(false);
+  });
+}
+
 if (typeof document !== 'undefined') {
+  if (API.platform === 'win32') document.getElementById('app-titlebar').hidden = false;
   hydrateStaticIcons();
+  bindCloseConfirmation();
   init();
 }

@@ -1,0 +1,377 @@
+- generic [ref=f2e1]:
+  - generic [ref=f2e2]:
+    - complementary [ref=f2e3]:
+      - generic [ref=f2e5]:
+        - strong [ref=f2e6]: Reimbur
+        - generic [ref=f2e7]: 轻记报销
+      - navigation "主导航" [ref=f2e8]:
+        - button "首页" [ref=f2e9] [cursor=pointer]
+        - button "全部记录 2" [ref=f2e16] [cursor=pointer]:
+          - generic [ref=f2e21]: 全部记录
+          - generic [ref=f2e22]: "2"
+        - generic [ref=f2e23]:
+          - button "出差报销 1" [ref=f2e24] [cursor=pointer]:
+            - generic [ref=f2e30]: 出差报销
+            - generic [ref=f2e31]: "1"
+          - button "计日报销 0" [ref=f2e32] [cursor=pointer]:
+            - generic [ref=f2e37]: 计日报销
+            - generic [ref=f2e38]: "0"
+          - button "其他报销 1" [ref=f2e39] [cursor=pointer]:
+            - generic [ref=f2e45]: 其他报销
+            - generic [ref=f2e46]: "1"
+      - generic [ref=f2e48]:
+        - generic [ref=f2e49]: 轻记每一笔，安心每一天
+        - button "设置" [ref=f2e50] [cursor=pointer]
+        - button "收起" [ref=f2e56] [cursor=pointer]
+    - complementary [ref=f2e213]:
+      - generic [ref=f2e214]:
+        - button "折叠报销记录" [ref=f2e215] [cursor=pointer]
+        - generic [ref=f2e218]:
+          - strong [ref=f2e219]: 出差报销
+          - generic [ref=f2e220]: 1 条记录
+        - button "新建报销" [ref=f2e221] [cursor=pointer]
+        - button "批量删除" [ref=f2e224] [cursor=pointer]
+      - generic [ref=f2e229]:
+        - searchbox "搜索名称、人员或备注" [ref=f2e230]
+        - generic [ref=f2e231]:
+          - combobox "年份筛选" [ref=f2e232]:
+            - option "所有年份" [selected]
+            - option "2026 年"
+          - combobox "月份筛选" [ref=f2e233]:
+            - option "所有月份" [selected]
+      - generic [ref=f2e234]:
+        - generic [ref=f2e1348]:
+          - button "未报销 1 条" [expanded] [ref=f2e1349] [cursor=pointer]:
+            - strong [ref=f2e1354]: 未报销
+            - generic [ref=f2e1355]: 1 条
+          - generic [ref=f2e1357]:
+            - generic [ref=f2e1358]:
+              - generic [ref=f2e1359]: 出差
+              - generic [ref=f2e1365]: 出差报销20261120
+              - generic [ref=f2e1366]: 2026-11-20
+            - generic [ref=f2e1367]: ¥0.00
+            - generic [ref=f2e1368]:
+              - generic [ref=f2e1369]: 张三·0天 · 3人 · 3笔 · 0份发票
+              - button "报销状态：未报销" [ref=f2e1370] [cursor=pointer]
+        - generic [ref=f2e1372]:
+          - button "待审批 0 条" [expanded] [ref=f2e1373] [cursor=pointer]:
+            - strong [ref=f2e1378]: 待审批
+            - generic [ref=f2e1379]: 0 条
+          - generic [ref=f2e1380]: 此分类暂无记录
+        - generic [ref=f2e1382]:
+          - button "已归档 0 条" [expanded] [ref=f2e1383] [cursor=pointer]:
+            - strong [ref=f2e1388]: 已归档
+            - generic [ref=f2e1389]: 0 条
+          - generic [ref=f2e1390]: 此分类暂无记录
+    - main [ref=f2e61]:
+      - generic [ref=f2e62]:
+        - generic [ref=f2e1392]:
+          - textbox "报销名称" [ref=f2e1394]: 出差报销20261120
+          - generic [ref=f2e1395]:
+            - generic [ref=f2e1396]: 已自动保存
+            - button "折叠报销记录" [ref=f2e1399] [cursor=pointer]
+            - button "导入发票" [ref=f2e1402] [cursor=pointer]
+            - button "导出发票" [ref=f2e1406] [cursor=pointer]
+            - button "打印发票" [ref=f2e1410] [cursor=pointer]
+        - generic [ref=f2e1416]:
+          - generic [ref=f2e1417]:
+            - generic [ref=f2e1419]:
+              - generic [ref=f2e1420]: 报销天数
+              - strong [ref=f2e1421]: 0 天
+            - generic [ref=f2e1426]:
+              - generic [ref=f2e1427]: 报销总额
+              - strong [ref=f2e1428]: ¥0.00
+            - generic [ref=f2e1434]:
+              - generic [ref=f2e1435]: 发票总额
+              - strong [ref=f2e1436]: ¥0.00
+            - generic [ref=f2e1442]:
+              - generic [ref=f2e1443]: 发票数量
+              - strong [ref=f2e1444]: 0 份
+          - generic [ref=f2e1448]:
+            - generic [ref=f2e1449]:
+              - generic [ref=f2e1451]:
+                - heading "基本信息" [level=2] [ref=f2e1452]
+                - paragraph [ref=f2e1453]: 日期、报销人与费用自动关联
+              - generic [ref=f2e1455]:
+                - generic [ref=f2e1456]:
+                  - generic [ref=f2e1457]: 报销人 · 3 人
+                  - generic [ref=f2e1458]:
+                    - generic [ref=f2e1459]:
+                      - text: 张三
+                      - button "移除张三" [ref=f2e1460] [cursor=pointer]
+                    - generic [ref=f2e1463]:
+                      - text: 李四
+                      - button "移除李四" [ref=f2e1464] [cursor=pointer]
+                    - generic [ref=f2e1467]:
+                      - text: 王五
+                      - button "移除王五" [ref=f2e1468] [cursor=pointer]
+                    - textbox [ref=f2e1471]
+                  - generic [ref=f2e1472]: 首位报销人将作为主报销人
+                - generic [ref=f2e1473]:
+                  - generic [ref=f2e1474]: 部门
+                  - textbox "填写部门" [ref=f2e1475]
+                - generic [ref=f2e1476]:
+                  - generic [ref=f2e1477]: 出差事由
+                  - textbox "填写出差事由" [ref=f2e1478]
+                - generic [ref=f2e1479]:
+                  - generic [ref=f2e1480]: 备注
+                  - textbox "填写备注信息" [ref=f2e1481]
+            - generic [ref=f2e1482]:
+              - generic [ref=f2e1484]:
+                - heading "报销日期" [level=2] [ref=f2e1485]
+                - paragraph [ref=f2e1486]: 点击多选，按下即可拖动扫选；可跨月
+              - generic [ref=f2e1488]:
+                - generic [ref=f2e1489]:
+                  - button [ref=f2e1490] [cursor=pointer]
+                  - strong [ref=f2e1493]: 2026 年 11 月
+                  - button "今天" [ref=f2e1494] [cursor=pointer]
+                  - button [ref=f2e1495] [cursor=pointer]
+                - generic [ref=f2e1498]:
+                  - generic [ref=f2e1499]: 一
+                  - generic [ref=f2e1500]: 二
+                  - generic [ref=f2e1501]: 三
+                  - generic [ref=f2e1502]: 四
+                  - generic [ref=f2e1503]: 五
+                  - generic [ref=f2e1504]: 六
+                  - generic [ref=f2e1505]: 日
+                  - button "26" [ref=f2e1506] [cursor=pointer]
+                  - button "27" [ref=f2e1507] [cursor=pointer]
+                  - button "28" [ref=f2e1508] [cursor=pointer]
+                  - button "29" [ref=f2e1509] [cursor=pointer]
+                  - button "30" [ref=f2e1510] [cursor=pointer]
+                  - button "31" [ref=f2e1511] [cursor=pointer]
+                  - button "1" [ref=f2e1512] [cursor=pointer]
+                  - button "2" [ref=f2e1513] [cursor=pointer]
+                  - button "3" [ref=f2e1514] [cursor=pointer]
+                  - button "4" [ref=f2e1515] [cursor=pointer]
+                  - button "5" [ref=f2e1516] [cursor=pointer]
+                  - button "6" [ref=f2e1517] [cursor=pointer]
+                  - button "7" [ref=f2e1518] [cursor=pointer]
+                  - button "8" [ref=f2e1519] [cursor=pointer]
+                  - button "9" [ref=f2e1520] [cursor=pointer]
+                  - button "10" [ref=f2e1521] [cursor=pointer]
+                  - button "11" [ref=f2e1522] [cursor=pointer]
+                  - button "12" [ref=f2e1523] [cursor=pointer]
+                  - button "13" [ref=f2e1524] [cursor=pointer]
+                  - button "14" [ref=f2e1525] [cursor=pointer]
+                  - button "15" [ref=f2e1526] [cursor=pointer]
+                  - button "16" [ref=f2e1527] [cursor=pointer]
+                  - button "17" [ref=f2e1528] [cursor=pointer]
+                  - button "18" [ref=f2e1529] [cursor=pointer]
+                  - button "19" [ref=f2e1530] [cursor=pointer]
+                  - button "20" [ref=f2e1531] [cursor=pointer]
+                  - button "21" [ref=f2e1532] [cursor=pointer]
+                  - button "22" [ref=f2e1533] [cursor=pointer]
+                  - button "23" [ref=f2e1534] [cursor=pointer]
+                  - button "24" [ref=f2e1535] [cursor=pointer]
+                  - button "25" [ref=f2e1536] [cursor=pointer]
+                  - button "26" [ref=f2e1537] [cursor=pointer]
+                  - button "27" [ref=f2e1538] [cursor=pointer]
+                  - button "28" [ref=f2e1539] [cursor=pointer]
+                  - button "29" [ref=f2e1540] [cursor=pointer]
+                  - button "30" [ref=f2e1541] [cursor=pointer]
+                  - button "1" [ref=f2e1542] [cursor=pointer]
+                  - button "2" [ref=f2e1543] [cursor=pointer]
+                  - button "3" [ref=f2e1544] [cursor=pointer]
+                  - button "4" [ref=f2e1545] [cursor=pointer]
+                  - button "5" [ref=f2e1546] [cursor=pointer]
+                  - button "6" [ref=f2e1547] [cursor=pointer]
+                - generic [ref=f2e1548]:
+                  - generic [ref=f2e1549]: 已选：尚未选择日期
+                  - combobox "快捷选择日期" [ref=f2e1550]:
+                    - option "快捷选择" [selected]
+                    - option "选择本月工作日"
+                    - option "选择整月"
+                    - option "清空所有日期"
+          - generic [ref=f2e1551]:
+            - generic [ref=f2e1552]:
+              - generic [ref=f2e1553]:
+                - heading "报销单" [level=2] [ref=f2e1554]
+                - paragraph [ref=f2e1555]: 出差报销单按所有出差人合并预览；打印时排在本记录发票上方
+              - generic [ref=f2e1556]:
+                - button "预览报销单" [ref=f2e1557] [cursor=pointer]
+                - button "上传图片" [ref=f2e1563] [cursor=pointer]
+            - generic [ref=f2e1567]: 支持 PNG、JPEG、HEIC、TIFF、BMP、GIF；按上传顺序导出。
+          - generic [ref=f2e1569]:
+            - generic [ref=f2e1570]:
+              - generic [ref=f2e1571]:
+                - heading "报销清单" [level=2] [ref=f2e1572]
+                - paragraph [ref=f2e1573]: 默认按明细类型排序，可在表头切换排序
+              - generic [ref=f2e1574]:
+                - button "批量操作" [ref=f2e1575] [cursor=pointer]
+                - button "导出" [ref=f2e1576] [cursor=pointer]
+            - generic [ref=f2e1580]:
+              - generic [ref=f2e1582]:
+                - heading "暂无发票" [level=3] [ref=f2e1588]
+                - paragraph [ref=f2e1589]: 点击右上角“导入发票”，支持一次选择多个 PDF。
+              - generic [ref=f2e1590]:
+                - generic [ref=f2e1591]: 0 行 · 0 份发票
+                - generic [ref=f2e1592]:
+                  - text: 票面合计
+                  - strong [ref=f2e1593]: ¥0.00
+                - generic [ref=f2e1594]:
+                  - text: 报销单金额合计
+                  - strong [ref=f2e1595]: ¥0.00
+                - generic [ref=f2e1596]:
+                  - text: 差额
+                  - strong [ref=f2e1597]: ¥0.00
+          - generic [ref=f2e1598]:
+            - generic [ref=f2e1599]:
+              - generic [ref=f2e1600]:
+                - heading "个人明细" [level=2] [ref=f2e1601]
+                - paragraph [ref=f2e1602]: 每笔费用归属一位报销人；个人合计与整体总额同步
+              - button "预览清单" [ref=f2e1603] [cursor=pointer]
+            - generic [ref=f2e1609]:
+              - button "张三 ¥0.00 0 天 · 1 笔 · 0 份发票" [ref=f2e1610] [cursor=pointer]:
+                - generic [ref=f2e1611]: 张三
+                - strong [ref=f2e1615]: ¥0.00
+                - generic [ref=f2e1616]: 0 天 · 1 笔 · 0 份发票
+              - button "李四 ¥0.00 0 天 · 1 笔 · 0 份发票" [ref=f2e1617] [cursor=pointer]:
+                - generic [ref=f2e1618]: 李四
+                - strong [ref=f2e1622]: ¥0.00
+                - generic [ref=f2e1623]: 0 天 · 1 笔 · 0 份发票
+              - button "王五 ¥0.00 0 天 · 1 笔 · 0 份发票" [ref=f2e1624] [cursor=pointer]:
+                - generic [ref=f2e1625]: 王五
+                - strong [ref=f2e1629]: ¥0.00
+                - generic [ref=f2e1630]: 0 天 · 1 笔 · 0 份发票
+          - generic [ref=f2e1631]:
+            - generic [ref=f2e1632]:
+              - generic [ref=f2e1633]:
+                - heading "费用明细" [level=2] [ref=f2e1634]
+                - paragraph [ref=f2e1635]: 费用、发票与金额在同一清单核对和管理
+              - generic [ref=f2e1636]:
+                - button "批量操作" [ref=f2e1637] [cursor=pointer]
+                - button "添加费用" [ref=f2e1638] [cursor=pointer]
+            - generic [ref=f2e1642]:
+              - button "出差补助 3 笔 ¥0.00 无需发票" [ref=f2e1644]:
+                - generic [ref=f2e1645]:
+                  - generic [ref=f2e1650]: 出差补助
+                  - generic [ref=f2e1651]: 3 笔
+                - strong [ref=f2e1652]: ¥0.00
+                - generic [ref=f2e1653]: 无需发票
+              - table [ref=f2e1655]:
+                - rowgroup [ref=f2e1664]:
+                  - row [ref=f2e1665]:
+                    - columnheader "序号" [ref=f2e1666]
+                    - columnheader "报销人 ↕" [ref=f2e1669]:
+                      - button "报销人 ↕" [ref=f2e1670] [cursor=pointer]:
+                        - text: 报销人
+                        - generic [ref=f2e1671]: ↕
+                    - columnheader "天数 ↕" [ref=f2e1673]:
+                      - button "天数 ↕" [ref=f2e1674] [cursor=pointer]:
+                        - text: 天数
+                        - generic [ref=f2e1675]: ↕
+                    - columnheader "单价（元 / 天） ↕" [ref=f2e1677]:
+                      - button "单价（元 / 天） ↕" [ref=f2e1678] [cursor=pointer]:
+                        - text: 单价（元 / 天）
+                        - generic [ref=f2e1679]: ↕
+                    - columnheader "合计（元） ↕" [ref=f2e1681]:
+                      - button "合计（元） ↕" [ref=f2e1682] [cursor=pointer]:
+                        - text: 合计（元）
+                        - generic [ref=f2e1683]: ↕
+                    - columnheader "备注 ↕" [ref=f2e1685]:
+                      - button "备注 ↕" [ref=f2e1686] [cursor=pointer]:
+                        - text: 备注
+                        - generic [ref=f2e1687]: ↕
+                    - columnheader "操作" [ref=f2e1689]
+                - rowgroup [ref=f2e1692]:
+                  - row [ref=f2e1693]:
+                    - cell "1" [ref=f2e1694]
+                    - cell "张三" [ref=f2e1695]:
+                      - combobox [ref=f2e1696]:
+                        - option "未分配"
+                        - option "张三" [selected]
+                        - option "李四"
+                        - option "王五"
+                    - cell "0 天" [ref=f2e1697]
+                    - cell [ref=f2e1698]:
+                      - textbox [ref=f2e1699]: "50.00"
+                    - cell [ref=f2e1700]:
+                      - strong [ref=f2e1701]: ¥0.00
+                    - cell [ref=f2e1702]:
+                      - textbox [ref=f2e1703]
+                    - cell [ref=f2e1704]:
+                      - generic [ref=f2e1705]:
+                        - button "复制行" [ref=f2e1706] [cursor=pointer]
+                        - button "上传发票" [ref=f2e1710] [cursor=pointer]
+                        - button "删除行" [ref=f2e1713] [cursor=pointer]
+                  - row [ref=f2e1718]:
+                    - cell "2" [ref=f2e1719]
+                    - cell "李四" [ref=f2e1720]:
+                      - combobox [ref=f2e1721]:
+                        - option "未分配"
+                        - option "张三"
+                        - option "李四" [selected]
+                        - option "王五"
+                    - cell "0 天" [ref=f2e1722]
+                    - cell [ref=f2e1723]:
+                      - textbox [ref=f2e1724]: "50.00"
+                    - cell [ref=f2e1725]:
+                      - strong [ref=f2e1726]: ¥0.00
+                    - cell [ref=f2e1727]:
+                      - textbox [ref=f2e1728]
+                    - cell [ref=f2e1729]:
+                      - generic [ref=f2e1730]:
+                        - button "复制行" [ref=f2e1731] [cursor=pointer]
+                        - button "上传发票" [ref=f2e1735] [cursor=pointer]
+                        - button "删除行" [ref=f2e1738] [cursor=pointer]
+                  - row [ref=f2e1743]:
+                    - cell "3" [ref=f2e1744]
+                    - cell "王五" [ref=f2e1745]:
+                      - combobox [ref=f2e1746]:
+                        - option "未分配"
+                        - option "张三"
+                        - option "李四"
+                        - option "王五" [selected]
+                    - cell "0 天" [ref=f2e1747]
+                    - cell [ref=f2e1748]:
+                      - textbox [ref=f2e1749]: "50.00"
+                    - cell [ref=f2e1750]:
+                      - strong [ref=f2e1751]: ¥0.00
+                    - cell [ref=f2e1752]:
+                      - textbox [ref=f2e1753]
+                    - cell [ref=f2e1754]:
+                      - generic [ref=f2e1755]:
+                        - button "复制行" [ref=f2e1756] [cursor=pointer]
+                        - button "上传发票" [ref=f2e1760] [cursor=pointer]
+                        - button "删除行" [ref=f2e1763] [cursor=pointer]
+              - generic [ref=f2e1768]:
+                - generic [ref=f2e1769]: 共 3 条
+                - generic [ref=f2e1770]:
+                  - text: 每页
+                  - combobox "选择每页数量" [ref=f2e1771]:
+                    - option "5" [selected]
+                    - option "10"
+                    - option "20"
+                    - option "50"
+                    - option "100"
+                  - text: 条
+                - spinbutton "输入每页数量" [ref=f2e1772]: "5"
+                - button "上一页" [disabled]
+                - generic [ref=f2e1773]: 第 1 / 1 页
+                - button "下一页" [disabled]
+              - generic [ref=f2e1774]: 拖动实线调整相邻列宽 · 点击表头排序 · 悬浮查看完整内容
+              - generic [ref=f2e1775]:
+                - generic [ref=f2e1776]:
+                  - strong [ref=f2e1777]: 出差补助 · 3 笔
+                  - generic [ref=f2e1778]: 合计 ¥0.00 · 无需发票
+                - button "再加一笔" [ref=f2e1779] [cursor=pointer]
+          - generic [ref=f2e1783]: 修改自动保存至本机 · 发票金额自动识别，可手动修改 · 发票数量按文件计
+  - dialog:
+    - generic [ref=f2e1326]:
+      - generic [ref=f2e1327]:
+        - generic [ref=f2e1328]:
+          - heading "选择报销人" [level=2] [ref=f2e1329]
+          - paragraph [ref=f2e1330]: 本次导入的发票将归入所选报销人。
+        - button "完成" [ref=f2e1331] [cursor=pointer]
+      - generic [ref=f2e1334]:
+        - generic [ref=f2e1335]:
+          - generic [ref=f2e1336]: 报销人
+          - combobox "报销人" [ref=f2e1338]: 王五
+          - generic [ref=f2e1339]: 可直接输入新姓名，也可从已有报销人中选择。
+        - generic [ref=f2e1788]:
+          - progressbar [ref=f2e1789]
+          - generic [ref=f2e1790]: 未选择发票
+        - generic [ref=f2e1340]:
+          - button "完成" [ref=f2e1341] [cursor=pointer]
+          - button "上传发票" [active] [ref=f2e1342] [cursor=pointer]

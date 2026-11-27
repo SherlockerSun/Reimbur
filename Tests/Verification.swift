@@ -230,6 +230,43 @@ final class ReimburChecks {
         }
     }
 
+    @MainActor func testReimbursementFormImageExport() throws {
+        var trip = tripFormFixture()
+        trip.updatedAt = DayKey.date("2026-09-04")!
+        trip.note = "完整导出的页脚备注"
+        let voucher = Claim.make(.meal)
+        let tripDocument = TripFormPDF.document(TripFormData(claim: trip))!
+        let voucherDocument = ReimbursementFormPDF.document(ReimbursementFormData(claim: voucher))!
+        let tripPage = tripDocument.page(at: 0)!
+        let dateRegion = CGRect(x: TripFormPaper.width - 220, y: tripPage.bounds(for: .mediaBox).height - 100, width: 192, height: 24)
+        let date = tripPage.selection(for: dateRegion)
+        expectEqual(date?.string?.precomposedStringWithCompatibilityMapping.filter { !$0.isWhitespace }, "报销日期:2026年09月04日")
+        expectTrue((date?.bounds(for: tripPage).maxX ?? 0) > TripFormPaper.width - 40)
+        let text = (tripDocument.string ?? "").precomposedStringWithCompatibilityMapping.filter { !$0.isWhitespace }
+        expectFalse(text.contains("行程日期"))
+        expectFalse(text.contains("附单据"))
+        expectTrue(text.contains("出差人"))
+        expectTrue(text.contains(trip.note))
+
+        for (index, document) in [tripDocument, voucherDocument].enumerated() {
+            let page = document.page(at: 0)!
+            let destination = temporary.appendingPathComponent("form-\(index).png")
+            try FormImageExport.write(page, to: destination)
+            let png = try Data(contentsOf: destination)
+            expectEqual(Array(png.prefix(8)), [137, 80, 78, 71, 13, 10, 26, 10])
+            guard let bitmap = NSBitmapImageRep(data: png) else { fail("Saved form PNG could not be opened"); continue }
+            let bounds = page.bounds(for: .mediaBox)
+            expectEqual(bitmap.pixelsWide, Int(bounds.width) * 2)
+            expectEqual(bitmap.pixelsHigh, Int(bounds.height) * 2)
+            let samples = stride(from: 0, to: bitmap.pixelsHigh, by: 4)
+            expectTrue(samples.contains { y in
+                stride(from: 0, to: bitmap.pixelsWide, by: 4).contains { x in
+                    (bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB)?.redComponent ?? 1) < 0.5
+                }
+            })
+        }
+    }
+
     @MainActor func testNativeInvoiceHoverPreviewFollowsAndDismisses() throws {
         let qa = ProcessInfo.processInfo.environment["REIMBUR_QA_DIR"].map { URL(fileURLWithPath: $0) } ?? temporary!
         let store = ClaimStore(root: temporary.appendingPathComponent("db"))
@@ -544,7 +581,6 @@ final class ReimburChecks {
         expectEqual(data.fare, 41600); expectEqual(data.subsidy, 55000); expectEqual(data.otherTotal, 10631)
         expectEqual(data.total, 107231); expectEqual(data.invoiceCount, 7)
         expectEqual(data.fare + data.subsidy + data.otherTotal, data.total)
-        expectEqual(data.subsidies, [1: 15000, 3: 15000, 5: 25000])
         expectEqual(ChineseMoney.uppercase(data.total), "壹仟零柒拾贰元叁角壹分")
         expectEqual(ChineseMoney.uppercase(10001), "壹佰元零壹分")
         expectEqual(ChineseMoney.uppercase(100000100), "壹佰万零壹元整")
@@ -553,6 +589,12 @@ final class ReimburChecks {
         try captureView(TripFormPaper(data: data), width: TripFormPaper.width, height: TripFormPaper.height(for: data), to: qa.appendingPathComponent("trip-form-paper.png"))
         claim.travelerNames = ["张三", "李四"]
         claim.expenses[claim.expenses.count - 1].claimant = "李四"
+        claim.expenses.append(Expense(kind: .subsidy, unitPrice: 10000, dates: ["2026-10-24"], claimant: "李四"))
+        let combined = TripFormData(claim: claim)
+        let paper = TripFormPaper(data: combined)
+        let firstRow = paper.cells.filter { $0.rect.minY == 214 }
+        let subsidyCells = paper.cells.filter { $0.rect.minY >= 214 && $0.rect.minX == firstRow[15].rect.minX && $0.rect.height == 42 }
+        expectEqual(subsidyCells.map(\.text), ["650.00"] + Array(repeating: "", count: 6) + ["650.00"])
         var hotel = Expense(kind: .hotel, claimant: "李四"); hotel.setTotalAmount(20000); claim.expenses.append(hotel)
         let people = claim.personBreakdowns.map { TripFormData(claim: claim, person: $0) }
         expectEqual(people.reduce(0) { $0 + $1.total }, claim.total)
@@ -818,10 +860,55 @@ final class ReimburChecks {
         expectFalse(ClaimStore(root: store.root).claims.contains { $0.id == deleted.id })
         // Meal reimbursements remain independent of all imported invoice amounts.
         var meal = Claim.make(.meal); meal.dates = ["2026-11-06"]; meal.expenses[0].unitPrice = 3000
-        meal = try store.importAllInvoices([sources[0], sources[3]], into: meal)
+        meal = try store.importAllInvoices([sources[0]], into: meal, claimant: "张三")
+        meal = try store.importAllInvoices([sources[3]], into: meal, claimant: "李四")
         expectEqual(meal.total, 3000)
         expectEqual(meal.invoiceCount, 2)
         expectEqual(meal.invoiceTotal, 36900)
+        expectEqual(meal.travelerNames, ["张三", "李四"])
+        expectEqual(meal.invoiceLedgerRows.map(\.entry.claimant), ["张三", "李四"])
+    }
+
+    @MainActor func testScannedInvoiceNumberAndImageImport() throws {
+        let number = "12345678901234567890"
+        let sourcePDF = temporary.appendingPathComponent("发票_20261111_670.00元.pdf")
+        let sourceImage = temporary.appendingPathComponent("发票_20261111.jpg")
+        expectNil(AttachmentNaming.number(in: "", filename: sourcePDF.lastPathComponent, role: .invoice))
+        expectNil(AttachmentNaming.number(in: "备注\n98765432109876543210加油：2026年11月11日", role: .invoice))
+        expectNil(AttachmentNaming.number(in: "12345678901234567890 98765432109876543210", role: .invoice))
+        expectEqual(AttachmentNaming.number(in: "发票号码：1234\n发 票 号 码：１２３４５６７８９０ 1234567890", role: .invoice), number)
+
+        try makeTripImportPDF(sourcePDF, lines: ["电子发票（普通发票）", "发票号码：\(number)", "（小写）¥670.00"])
+        guard let document = PDFDocument(url: sourcePDF), let page = document.page(at: 0) else {
+            fail("Unable to read invoice fixture")
+            return
+        }
+        let image = withExtendedLifetime(document) {
+            page.thumbnail(of: NSSize(width: 1190, height: 1684), for: .mediaBox)
+        }
+        let jpeg = NSBitmapImageRep(data: image.tiffRepresentation!)!.representation(using: .jpeg, properties: [:])!
+        try jpeg.write(to: sourceImage)
+
+        let store = ClaimStore(root: temporary.appendingPathComponent("db"))
+        for kind in [ClaimKind.meal, .allowance] {
+            var claim = Claim.make(kind)
+            claim.setTravelerNames(["张三"])
+            let reimbursement = claim.total
+            claim = try store.importAllInvoices([sourcePDF, sourceImage], into: claim)
+            expectEqual(claim.invoiceCount, 1)
+            expectEqual(claim.invoiceTotal, 67000)
+            expectEqual(claim.total, reimbursement)
+            guard let invoice = claim.invoiceLedgerRows.first?.invoice else {
+                fail("Converted invoice missing from ledger")
+                return
+            }
+            expectEqual(invoice.number, number)
+            expectTrue(invoice.name.hasSuffix(".pdf"))
+            let converted = PDFDocument(url: store.url(for: invoice))
+            expectEqual(converted?.pageCount, 1)
+            expectTrue(converted?.page(at: 0)?.string?.isEmpty != false)
+            expectEqual(ClaimStore(root: store.root).claims.first { $0.id == claim.id }?.invoiceCount, 1)
+        }
     }
 
     @MainActor func testTripMixedBatchImportAndRollback() throws {
@@ -2681,6 +2768,334 @@ final class ReimburChecks {
         }
     }
 
+    @MainActor func testNativeUtilityAttachmentsDragAndRemove() throws {
+        let files = (1...4).map { temporary.appendingPathComponent("发票\($0).pdf") }
+        let session = UtilityToolsSession()
+        session.select(.generateWord)
+        session.addFiles(files)
+        struct TestList: View {
+            @ObservedObject var session: UtilityToolsSession
+            var body: some View {
+                ScrollView { UtilityAttachmentList(files: session.files, move: session.move, remove: session.remove).padding(12) }
+            }
+        }
+        let view = TestList(session: session).frame(width: 400, height: 200).background(.white)
+        try captureView(view, width: 400, height: 200, to: temporary.appendingPathComponent("utility-attachment-list.png")) { window, host in
+            @MainActor func at(_ x: CGFloat, row: Int) -> CGPoint {
+                let y = 29 + CGFloat(row) * 34
+                return CGPoint(x: x, y: host.isFlipped ? y : host.bounds.height - y)
+            }
+            nativeDrag(from: at(331, row: 0), to: at(331, row: 3), in: host, window: window)
+            expectEqual(session.files, [files[1], files[2], files[3], files[0]])
+            nativeDrag(from: at(331, row: 3), to: at(331, row: 1), in: host, window: window)
+            expectEqual(session.files, [files[1], files[0], files[2], files[3]])
+            nativeClick(at(367, row: 1), in: host, window: window)
+            expectEqual(session.files, [files[1], files[2], files[3]])
+        }
+
+        let extra = (5...14).map { temporary.appendingPathComponent("发票\($0).pdf") }
+        session.addFiles(extra)
+        let before = session.files
+        try captureView(view, width: 400, height: 200, to: temporary.appendingPathComponent("utility-attachment-scroll.png")) { window, host in
+            guard let scrollView = verificationViews(host, NSScrollView.self).first else { fail("Missing attachment scroll view"); return }
+            let clip = scrollView.contentView
+            let width = clip.bounds.width
+            let x = clip.bounds.minX + width - 69
+            let start = host.convert(NSPoint(x: x, y: clip.isFlipped ? clip.bounds.minY + 29 : clip.bounds.maxY - 29), from: clip)
+            let edge = host.convert(NSPoint(x: x, y: clip.isFlipped ? clip.bounds.maxY - 5 : clip.bounds.minY + 5), from: clip)
+            nativeDrag(from: start, to: edge, in: host, window: window, holdAtEnd: 1)
+            expectEqual(session.files, Array(before.dropFirst()) + Array(before.prefix(1)))
+        }
+    }
+
+    @MainActor func testInvoiceImportWaitsForConfirmation() throws {
+        let store = ClaimStore(root: temporary.appendingPathComponent("db"))
+        var claim = Claim.make(.meal)
+        claim.setTravelerNames(["张三", "李四"])
+        expectTrue(store.save(claim))
+        let invoice = temporary.appendingPathComponent("待导入.pdf")
+        try makeTripImportPDF(invoice, lines: ["电子发票（普通发票）", "发票号码：12345678901234567890", "价税合计 ¥38.00"])
+        let secondInvoice = temporary.appendingPathComponent("待导入2.pdf")
+        try makeTripImportPDF(secondInvoice, lines: ["电子发票（普通发票）", "发票号码：12345678901234567891", "价税合计 ¥40.00"])
+        var selectionCount = 0
+        var received: Claim?
+        let view = InvoiceImportDialog(claim: claim, selectFiles: {
+            selectionCount += 1
+            return [selectionCount == 1 ? invoice : secondInvoice]
+        }, didImport: { received = $0 }).environmentObject(store).tint(Palette.accent).background(.white)
+        let qa = ProcessInfo.processInfo.environment["REIMBUR_QA_DIR"].map { URL(fileURLWithPath: $0) } ?? temporary!
+        try captureView(view, width: 650, height: 476, to: qa.appendingPathComponent("invoice-import.png")) { window, host in
+            @MainActor func at(_ x: CGFloat, _ y: CGFloat) -> NSPoint {
+                NSPoint(x: x, y: host.isFlipped ? y : host.bounds.height - y)
+            }
+            guard let field = verificationViews(host, NSComboBox.self).first else { fail("Claimant combo box missing"); return }
+            expectEqual(field.stringValue, "张三")
+            expectEqual(field.objectValues as? [String], ["张三", "李四"])
+            nativeClick(at(591, 452), in: host, window: window)
+            expectNil(received)
+            nativeClick(at(585, 112), in: host, window: window)
+            expectEqual(selectionCount, 1)
+            expectEqual(store.claims.first?.invoiceCount, 0)
+            expectNil(received)
+            field.selectItem(at: 1)
+            field.delegate?.comboBoxSelectionDidChange?(Notification(name: NSComboBox.selectionDidChangeNotification, object: field))
+            pumpNativeEvents()
+            nativeClick(at(591, 452), in: host, window: window)
+            expectEqual(received?.invoiceCount, 1)
+            expectEqual(store.claims.first?.invoiceLedgerRows.first?.entry.claimant, "李四")
+
+            nativeClick(at(585, 112), in: host, window: window)
+            expectEqual(selectionCount, 2)
+            nativeClick(host.convert(NSPoint(x: field.bounds.width / 3, y: field.bounds.midY), from: field), in: host, window: window)
+            guard let editor = window.firstResponder as? NSTextView else { fail("Claimant field is not editable"); return }
+            editor.selectAll(nil)
+            editor.insertText(" ", replacementRange: NSRange(location: NSNotFound, length: 0))
+            pumpNativeEvents()
+            nativeClick(at(591, 452), in: host, window: window)
+            expectEqual(received?.invoiceCount, 1)
+            expectEqual(store.claims.first?.travelerNames, ["张三", "李四"])
+            nativeClick(host.convert(NSPoint(x: field.bounds.width / 3, y: field.bounds.midY), from: field), in: host, window: window)
+            guard let editor = window.firstResponder as? NSTextView else { fail("Claimant field is not editable"); return }
+            editor.selectAll(nil)
+            editor.insertText("王五", replacementRange: NSRange(location: NSNotFound, length: 0))
+            pumpNativeEvents()
+            let staged = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+            host.cacheDisplay(in: host.bounds, to: staged)
+            try? staged.representation(using: .png, properties: [:])?.write(to: qa.appendingPathComponent("invoice-import-staged.png"))
+            nativeClick(at(591, 452), in: host, window: window)
+            expectEqual(received?.invoiceCount, 2)
+            expectEqual(store.claims.first?.travelerNames, ["张三", "李四", "王五"])
+            expectEqual(store.claims.first?.invoiceLedgerRows.map(\.entry.claimant), ["李四", "王五"])
+            expectEqual(field.objectValues as? [String], ["张三", "李四", "王五"])
+        }
+    }
+
+    func testUtilityBatchPDFAndInvoiceRename() throws {
+        let output = temporary.appendingPathComponent("工具输出")
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        let first = temporary.appendingPathComponent("第一页.png")
+        let second = temporary.appendingPathComponent("第二页.png")
+        try makeCover(at: first)
+        try makeCover(at: second)
+        let existing = output.appendingPathComponent("第一页.pdf")
+        try Data("existing".utf8).write(to: existing)
+        let conversion = UtilityJob(tool: .imageToPDF, sources: [first, second], destination: output)
+        let converted = try conversion.run().files
+        expectEqual(converted.map(\.lastPathComponent), ["第一页_1.pdf", "第二页.pdf"])
+        expectTrue(converted.allSatisfy { PDFDocument(url: $0)?.pageCount == 1 })
+        expectEqual(try Data(contentsOf: existing), Data("existing".utf8))
+
+        let invoice = temporary.appendingPathComponent("打车发票.pdf")
+        let itinerary = temporary.appendingPathComponent("打车行程单.pdf")
+        try makeTripImportPDF(invoice, lines: ["电子发票（普通发票）", "打车", "发票号码：00045678", "订单号：ORDER123456", "价税合计 ¥38.00"])
+        try makeTripImportPDF(itinerary, lines: ["打车行程单", "订单号：ORDER123456"])
+        let rename = UtilityJob(tool: .renameInvoices, sources: [itinerary, invoice], destination: output, claimant: "张三")
+        let named = try rename.run().files
+        expectEqual(named.map(\.lastPathComponent), ["张三00045678_1.pdf", "张三00045678.pdf"])
+        expectEqual(try Data(contentsOf: named[0]), try Data(contentsOf: itinerary))
+        expectEqual(try Data(contentsOf: named[1]), try Data(contentsOf: invoice))
+        expectEqual(try rename.run().files.map(\.lastPathComponent), ["张三00045678_2_1.pdf", "张三00045678_2.pdf"])
+
+        let before = try FileManager.default.contentsOfDirectory(atPath: output.path).sorted()
+        let broken = temporary.appendingPathComponent("坏图.png")
+        try Data("broken".utf8).write(to: broken)
+        expectThrowsError(try UtilityJob(tool: .imageToPDF, sources: [first, broken], destination: output).run())
+        expectEqual(try FileManager.default.contentsOfDirectory(atPath: output.path).sorted(), before)
+        expectThrowsError(try UtilityJob(tool: .renameInvoices, sources: [itinerary], destination: output, claimant: "张三").run())
+    }
+
+    func testUtilityPDFToWord() throws {
+        let source = temporary.appendingPathComponent("两页.pdf")
+        try makePDF(at: source, pages: 1, number: "12345678")
+        let document = PDFDocument(url: source)!
+        let scan = temporary.appendingPathComponent("扫描页.pdf")
+        var bounds = CGRect(x: 0, y: 0, width: 300, height: 450)
+        let context = CGContext(scan as CFURL, mediaBox: &bounds, nil)!
+        context.beginPDFPage(nil)
+        context.setFillColor(CGColor(red: 0, green: 0, blue: 1, alpha: 1))
+        context.fill(CGRect(x: 10, y: 10, width: 280, height: 430))
+        context.endPDFPage()
+        context.closePDF()
+        let scanDocument = PDFDocument(url: scan)!
+        document.insert(scanDocument.page(at: 0)!, at: 1)
+        expectTrue(document.write(to: source))
+
+        let output = temporary.appendingPathComponent("PDF转WORD")
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        let before = try Data(contentsOf: source)
+        let result = try UtilityJob(tool: .pdfToWord, sources: [source, scan], destination: output).run()
+        expectEqual(result.files.map(\.lastPathComponent), ["两页.docx", "扫描页.docx"])
+        let layout = try OfficePackage(url: result.files[0]).xml("word/document.xml")
+        let pageWidths = try layout.nodes(forXPath: "//*[local-name()='pgSz']/@*[local-name()='w']")
+        expectEqual(pageWidths.compactMap(\.stringValue), ["16840", "6000"])
+        let drawings = try layout.nodes(forXPath: "//*[local-name()='docPr']/@descr")
+        expectEqual(drawings.compactMap(\.stringValue), ["两页.pdf · 第 1 页", "两页.pdf · 第 2 页"])
+
+        let editable = try UtilityJob(tool: .pdfToWord, sources: [source], destination: output, editablePDFText: true).run().files[0]
+        expectEqual(editable.lastPathComponent, "两页_1.docx")
+        let text = try OfficePackage(url: editable).xml("word/document.xml")
+        expectTrue(try text.nodes(forXPath: "//*[local-name()='t']").compactMap(\.stringValue).joined().contains("12345678"))
+        expectEqual(try text.nodes(forXPath: "//*[local-name()='docPr']/@descr").compactMap(\.stringValue), ["两页.pdf · 第 2 页"])
+        expectEqual(try Data(contentsOf: source), before)
+
+        let broken = temporary.appendingPathComponent("损坏.pdf")
+        try Data("invalid".utf8).write(to: broken)
+        expectThrowsError(try UtilityJob(tool: .pdfToWord, sources: [source, broken], destination: output).run())
+        expectEqual(try FileManager.default.contentsOfDirectory(atPath: output.path).sorted(),
+                    ["两页.docx", "两页_1.docx", "扫描页.docx"].sorted())
+
+        if let path = ProcessInfo.processInfo.environment["REIMBUR_QA_DIR"] {
+            let directory = URL(fileURLWithPath: path)
+            try Data(contentsOf: result.files[0]).write(to: directory.appendingPathComponent("pdf-to-word-layout.docx"))
+            try Data(contentsOf: editable).write(to: directory.appendingPathComponent("pdf-to-word-text.docx"))
+        }
+    }
+
+    func testUtilityGenerateAndMergeOfficeFiles() throws {
+        let rail = temporary.appendingPathComponent("火车票.pdf")
+        let taxiPDF = temporary.appendingPathComponent("打车发票.pdf")
+        let taxiImage = temporary.appendingPathComponent("打车发票.png")
+        let itinerary = temporary.appendingPathComponent("打车行程单.pdf")
+        try makeTripImportPDF(rail, lines: ["铁路电子客票", "发票号码：12345678901234567890", "乘车日期：2026-11-03", "票价 ¥77.00"])
+        try makeTripImportPDF(taxiPDF, lines: ["电子发票（普通发票）", "发票号码：98765432109876543210", "价税合计 ¥38.00"])
+        try makeTripImportPDF(itinerary, lines: ["打车行程单", "发票号码：98765432109876543210", "合计金额 ¥999.00"])
+        let taxiDocument = PDFDocument(url: taxiPDF)!
+        let image = taxiDocument.page(at: 0)!.thumbnail(of: NSSize(width: 1190, height: 1684), for: .mediaBox)
+        try NSBitmapImageRep(data: image.tiffRepresentation!)!.representation(using: .png, properties: [:])!.write(to: taxiImage)
+
+        let firstWord = temporary.appendingPathComponent("一.docx"), secondWord = temporary.appendingPathComponent("二.docx")
+        let mergedWord = temporary.appendingPathComponent("合并.docx")
+        // An odd first file shares its last page with the first placement of the next file.
+        _ = try UtilityJob(tool: .generateWord, sources: [taxiImage], destination: firstWord).run()
+        _ = try UtilityJob(tool: .generateWord, sources: [rail, itinerary], destination: secondWord).run()
+        _ = try UtilityJob(tool: .mergeWord, sources: [firstWord, secondWord], destination: mergedWord).run()
+        let word = try OfficePackage(url: mergedWord).xml("word/document.xml")
+        let embedded = try word.nodes(forXPath: "//*[local-name()='blip']/@*[local-name()='embed']").compactMap(\.stringValue)
+        expectEqual(embedded, ["rIdImage1", "rIdImage2", "rIdImage2", "rIdImage3"])
+        let pages = try word.nodes(forXPath: "//*[local-name()='body']/*[local-name()='p']")
+        expectEqual(try pages.map { try $0.nodes(forXPath: ".//*[local-name()='drawing']").count }, [2, 2])
+        expectEqual(try word.nodes(forXPath: "//*[local-name()='pageBreakBefore']").count, 1)
+        expectEqual(try OfficePackage(url: mergedWord).read("word/media/image2.jpg"), try OfficePackage(url: secondWord).read("word/media/image1.jpg"))
+        if let qa = ProcessInfo.processInfo.environment["REIMBUR_QA_DIR"] {
+            try FileManager.default.copyItem(at: mergedWord, to: URL(fileURLWithPath: qa).appendingPathComponent("print-merged.docx"))
+        }
+
+        let firstLedger = temporary.appendingPathComponent("一.xlsx"), secondLedger = temporary.appendingPathComponent("二.xlsx")
+        let mergedLedger = temporary.appendingPathComponent("合并.xlsx")
+        _ = try UtilityJob(tool: .generateLedger, sources: [rail, taxiImage, itinerary], destination: firstLedger,
+                           claimant: "张三", purpose: "出差", fallbackDate: "2026-11-09").run()
+        let firstRows = try LedgerExporter.readRows(from: firstLedger)
+        expectEqual(firstRows.map(\.number), ["12345678901234567890", "98765432109876543210"])
+        expectEqual(firstRows.map(\.date), ["2026-11-03", "2026-11-09"])
+        expectEqual(firstRows.map(\.invoiceAmount), [7700, 3800])
+        expectEqual(firstRows.map(\.reimbursementAmount), [7700, 3800])
+        let extra = LedgerExporter.Row(date: "2026-11-08", claimant: "李四", number: "00012345", invoiceAmount: 30000,
+                                       reimbursementAmount: 12345, detail: "跨行\n文字 & 数字", purpose: "其他")
+        try LedgerExporter.export(rows: [extra], to: secondLedger)
+        _ = try UtilityJob(tool: .mergeLedger, sources: [secondLedger, firstLedger], destination: mergedLedger).run()
+        expectEqual(try LedgerExporter.readRows(from: mergedLedger), [extra] + firstRows)
+        let worksheet = try OfficePackage(url: mergedLedger).xml("xl/worksheets/sheet1.xml")
+        let serials = try worksheet.nodes(forXPath: "//*[local-name()='c' and (@r='A2' or @r='A3' or @r='A4')]/*[local-name()='v']")
+        expectEqual(serials.compactMap(\.stringValue), ["1", "2", "3"])
+        let original = try Data(contentsOf: mergedLedger)
+        expectThrowsError(try UtilityJob(tool: .mergeLedger, sources: [firstLedger, rail], destination: mergedLedger).run())
+        expectEqual(try Data(contentsOf: mergedLedger), original)
+        expectThrowsError(try UtilityJob(tool: .mergeLedger, sources: [firstLedger, secondLedger], destination: firstLedger).run())
+    }
+
+    func testUtilitySupplementWordKeepsOriginalContent() throws {
+        let cover = temporary.appendingPathComponent("原图.png")
+        let invoice = temporary.appendingPathComponent("追加发票.png")
+        try makeCover(at: cover)
+        let invoicePDF = temporary.appendingPathComponent("追加发票.pdf")
+        try makeTripImportPDF(invoicePDF, lines: ["电子发票（普通发票）", "发票号码：98765432109876543210", "价税合计 ¥38.00"])
+        let invoiceDocument = PDFDocument(url: invoicePDF)!
+        let invoiceImage = invoiceDocument.page(at: 0)!.thumbnail(of: NSSize(width: 1190, height: 1684), for: .mediaBox)
+        try NSBitmapImageRep(data: invoiceImage.tiffRepresentation!)!.representation(using: .png, properties: [:])!.write(to: invoice)
+        let rail = temporary.appendingPathComponent("火车票.pdf")
+        try makeTripImportPDF(rail, lines: ["铁路电子客票", "发票号码：12345678901234567890", "票价 ¥77.00"])
+        let original = temporary.appendingPathComponent("原文档.docx")
+        let supplemented = temporary.appendingPathComponent("原文档-追加.docx")
+        try WordExporter.export(files: [.init(url: cover, title: "原始图片")], to: original)
+        // Model a Word document with its own text, style part, and a different page size.
+        let originalArchive = OfficePackage(url: original)
+        let xml = String(decoding: try originalArchive.read("word/document.xml"), as: UTF8.self)
+            .replacingOccurrences(of: "<w:sectPr>", with: "<w:p><w:r><w:t>原文正文</w:t></w:r></w:p><w:sectPr>")
+            .replacingOccurrences(of: #"w:w="11906" w:h="16838""#, with: #"w:w="12240" w:h="15840""#)
+        try OfficePackage.write(to: original, copying: original) { package in
+            try FileManager.default.createDirectory(at: package.appendingPathComponent("word"), withIntermediateDirectories: true)
+            try xml.write(to: package.appendingPathComponent("word/document.xml"), atomically: true, encoding: .utf8)
+        }
+        let before = try Data(contentsOf: original)
+        let job = UtilityJob(tool: .supplementWord, sources: [invoice, rail], destination: supplemented, printDocument: original)
+        expectEqual(try job.run().files, [supplemented])
+        expectEqual(try Data(contentsOf: original), before)
+
+        let output = OfficePackage(url: supplemented)
+        expectEqual(try output.read("word/styles.xml"), try originalArchive.read("word/styles.xml"))
+        expectEqual(try output.read("word/media/image1.jpg"), try originalArchive.read("word/media/image1.jpg"))
+        let document = try output.xml("word/document.xml")
+        let sections = try document.nodes(forXPath: "//*[local-name()='sectPr']/*[local-name()='pgSz']/@*[local-name()='w']").compactMap(\.stringValue)
+        expectEqual(sections, ["12240", "11906"])
+        expectEqual(try document.nodes(forXPath: "//*[local-name()='sectPr'][parent::*[local-name()='body']]/*[local-name()='type']/@*[local-name()='val']").first?.stringValue, "nextPage")
+        expectEqual(try document.nodes(forXPath: "//*[local-name()='t']").compactMap(\.stringValue), ["原文正文"])
+        let references = try document.nodes(forXPath: "//*[local-name()='blip']/@*[local-name()='embed']").compactMap(\.stringValue)
+        expectEqual(references.count, 4)
+        if references.count == 4 {
+            expectEqual(references[0], "rIdImage1")
+            expectTrue(references[1] != references[2])
+            expectEqual(references[2], references[3])
+            let relationships = try output.xml("word/_rels/document.xml.rels")
+            for id in Set(references) {
+                let target = try relationships.nodes(forXPath: "//*[@Id='\(id)']/@Target").first?.stringValue ?? ""
+                expectNoThrow(try output.read("word/" + target))
+                if id != "rIdImage1" {
+                    let types = try output.xml("[Content_Types].xml")
+                    expectEqual(try types.nodes(forXPath: "//*[@PartName='/word/\(target)']/@ContentType").first?.stringValue, "image/jpeg")
+                }
+            }
+        }
+        expectThrowsError(try UtilityJob(tool: .supplementWord, sources: [invoice], destination: original, printDocument: original).run())
+        expectThrowsError(try UtilityJob(tool: .supplementWord, sources: [invoice], destination: supplemented).run())
+        expectEqual(try Data(contentsOf: original), before)
+    }
+
+    func testUtilitySupplementWordFillsLastHalfPage() throws {
+        let image = temporary.appendingPathComponent("invoice.png")
+        try makeCover(at: image)
+        let original = temporary.appendingPathComponent("print.docx")
+        let appended = temporary.appendingPathComponent("print-appended.docx")
+        let filled = temporary.appendingPathComponent("print-filled.docx")
+        let extended = temporary.appendingPathComponent("print-extended.docx")
+        try WordExporter.export(files: [.init(url: image, title: "Original")], to: original)
+        let before = try Data(contentsOf: original)
+        try WordExporter.append(files: [.init(url: image, title: "Batch 1", copies: 2)],
+                                to: original, savingTo: appended)
+        try WordExporter.append(files: [.init(url: image, title: "Batch 2")], to: appended, savingTo: filled)
+        try WordExporter.append(files: [.init(url: image, title: "Batch 3")], to: filled, savingTo: extended)
+        expectEqual(try Data(contentsOf: original), before)
+
+        for (url, expected) in [(appended, [["Original", "Batch 1"], ["Batch 1"]]),
+                                (filled, [["Original", "Batch 1"], ["Batch 1", "Batch 2"]]),
+                                (extended, [["Original", "Batch 1"], ["Batch 1", "Batch 2"], ["Batch 3"]])] {
+            let document = try OfficePackage(url: url).xml("word/document.xml")
+            let pages = try document.nodes(forXPath: "//*[local-name()='body']/*[local-name()='p']")
+            let descriptions = try pages.map {
+                try $0.nodes(forXPath: ".//*[local-name()='docPr']/@descr").compactMap(\.stringValue)
+            }
+            expectEqual(descriptions, expected)
+            for page in pages {
+                let offsets = try page.nodes(forXPath: ".//*[local-name()='positionV']/*[local-name()='posOffset']")
+                    .compactMap { $0.stringValue.flatMap(Int.init) }
+                expectTrue(offsets.first.map { $0 < 16838 * 635 / 2 } ?? false)
+                if offsets.count == 2 { expectTrue(offsets[1] > 16838 * 635 / 2) }
+            }
+            if let qa = ProcessInfo.processInfo.environment["REIMBUR_QA_DIR"] {
+                try FileManager.default.copyItem(at: url, to: URL(fileURLWithPath: qa).appendingPathComponent(url.lastPathComponent))
+            }
+        }
+    }
+
     func testExportFailurePreservesExistingFile() throws {
         var claim = Claim.make(.meal)
         claim.expenses[0].invoices = [Attachment(name: "missing.pdf", storedName: "missing.pdf")]
@@ -3596,23 +4011,55 @@ final class ReimburChecks {
         let imageURL = ProcessInfo.processInfo.environment["REIMBUR_QA_DIR"].map { URL(fileURLWithPath: $0).appendingPathComponent("settings-min-window.png") } ?? temporary.appendingPathComponent("settings.png")
         try captureView(view, width: 1180, height: 760, to: imageURL) { window, host in
             var sequence = 11
-            @MainActor func click(_ point: NSPoint) {
+            @MainActor func click(_ point: NSPoint, observe: (() -> Void)? = nil) {
                 sequence += 1
                 let location = host.convert(point, to: nil)
                 let up = NSEvent.mouseEvent(with: .leftMouseUp, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime + 0.01, windowNumber: window.windowNumber, context: nil, eventNumber: sequence, clickCount: 1, pressure: 0)!
                 NSApplication.shared.postEvent(up, atStart: false)
                 let down = NSEvent.mouseEvent(with: .leftMouseDown, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: sequence, clickCount: 1, pressure: 1)!
                 NSApplication.shared.sendEvent(down)
-                let end = Date().addingTimeInterval(0.35)
+                var nextSample = Date()
+                let end = nextSample.addingTimeInterval(0.36)
                 while Date() < end {
                     if let event = NSApplication.shared.nextEvent(matching: .any, until: Date().addingTimeInterval(0.01), inMode: .default, dequeue: true), ![NSEvent.EventType.keyDown, .keyUp, .flagsChanged].contains(event.type) { NSApplication.shared.sendEvent(event) }
                     RunLoop.current.run(until: Date().addingTimeInterval(0.005))
+                    if let observe, Date() >= nextSample {
+                        observe()
+                        nextSample = nextSample.addingTimeInterval(0.05)
+                    }
                 }
             }
-            // The record-list toggle sits on the left edge of the record pane.
-            click(NSPoint(x: 543, y: 19))
+            @MainActor func checkAnimation(from point: NSPoint) {
+                // Sample the rendered frames. The model state already holds the final width during the animation.
+                let region = NSRect(x: 200, y: 0, width: 385, height: 30)
+                guard let bitmap = host.bitmapImageRepForCachingDisplay(in: region) else {
+                    fail("Could not capture record collapse animation")
+                    return
+                }
+                let scale = bitmap.pixelsWide / Int(region.width)
+                let columns = (10 * scale)..<bitmap.pixelsWide
+                var sawIntermediateFrame = false
+                click(point) {
+                    host.cacheDisplay(in: region, to: bitmap)
+                    let panelEdge = (columns.last { (bitmap.colorAt(x: $0, y: 7 * scale)?.redComponent ?? 0) > 0.99 } ?? columns.lowerBound - 1) + 1
+                    let panelWidth = (panelEdge - columns.lowerBound) / scale
+                    if (15...305).contains(panelWidth) { sawIntermediateFrame = true }
+                    let icon = columns.filter {
+                        let red = bitmap.colorAt(x: $0, y: 19 * scale)?.redComponent ?? 0
+                        return (0.35...0.70).contains(red)
+                    }
+                    guard let left = icon.first, let right = icon.last else {
+                        fail("Toggle icon missing during record collapse animation")
+                        return
+                    }
+                    let inset = CGFloat((left + right) / 2 - panelEdge) / CGFloat(scale)
+                    if abs(inset - 20) > 3 { fail("Toggle icon is \(inset) points from the pane edge during animation") }
+                }
+                expectTrue(sawIntermediateFrame)
+            }
+            checkAnimation(from: NSPoint(x: 543, y: 19))
             expectTrue(defaults.bool(forKey: "recordsCollapsed"))
-            click(NSPoint(x: 224, y: 19))
+            checkAnimation(from: NSPoint(x: 224, y: 19))
             expectFalse(defaults.bool(forKey: "recordsCollapsed"))
             click(NSPoint(x: 80, y: 666))
             expectTrue(store.showSettings)
@@ -3804,14 +4251,16 @@ private func nativeFilePreviewPoint(_ name: String, columnStart: CGFloat, column
     NSApplication.shared.sendEvent(down)
     pumpNativeEvents()
 }
-@MainActor private func nativeDrag(from start: NSPoint, to end: NSPoint, in view: NSView, window: NSWindow) {
+@MainActor private func nativeDrag(from start: NSPoint, to end: NSPoint, in view: NSView, window: NSWindow, holdAtEnd: TimeInterval = 0) {
     nativeEventNumber += 1
     let number = nativeEventNumber, windowNumber = window.windowNumber
-    let points = (1...20).map { step in view.convert(NSPoint(x: start.x + (end.x - start.x) * CGFloat(step) / 20, y: start.y + (end.y - start.y) * CGFloat(step) / 20), to: nil) }
+    let path = (1...20).map { step in view.convert(NSPoint(x: start.x + (end.x - start.x) * CGFloat(step) / 20, y: start.y + (end.y - start.y) * CGFloat(step) / 20), to: nil) }
+    let points = holdAtEnd > 0 ? path + [path[19]] : path
     DispatchQueue.global().async {
         Thread.sleep(forTimeInterval: 0.05)
         for (index, point) in points.enumerated() {
             let type: NSEvent.EventType = index == points.count - 1 ? .leftMouseUp : .leftMouseDragged
+            if type == .leftMouseUp && holdAtEnd > 0 { Thread.sleep(forTimeInterval: holdAtEnd) }
             let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                           windowNumber: windowNumber, context: nil, eventNumber: number, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)!
             NSApplication.shared.postEvent(event, atStart: false)
@@ -3821,7 +4270,7 @@ private func nativeFilePreviewPoint(_ name: String, columnStart: CGFloat, column
     let down = NSEvent.mouseEvent(with: .leftMouseDown, location: view.convert(start, to: nil), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                  windowNumber: windowNumber, context: nil, eventNumber: number, clickCount: 1, pressure: 1)!
     NSApplication.shared.sendEvent(down)
-    pumpNativeEvents(0.9)
+    pumpNativeEvents(0.9 + holdAtEnd)
 }
 private func fail(_ text: String, file: StaticString = #filePath, line: UInt = #line) {
     failures += 1
@@ -3860,11 +4309,13 @@ private func expectNoThrow<T>(_ action: @autoclosure () throws -> T, file: Stati
             ("Pagination defaults to five", checks.testPaginationDefaultsToFive),
             ("Paged expense and ledger rendering", checks.testPagedExpenseAndLedgerRendering),
             ("Automatic mixed invoice import and atomic rollback", checks.testAutomaticMixedInvoiceImport),
+            ("Scanned invoice number and image import", checks.testScannedInvoiceNumberAndImageImport),
             ("Manual route text is preserved", checks.testManualRouteTextIsPreserved),
             ("Zoomed previews stay inside viewport", checks.testZoomedPreviewsStayInsideViewport),
             ("Rail cities in lists forms and imports", checks.testRailCitiesInListsFormsAndImports),
             ("Global previews and close buttons", checks.testGlobalPreviewsAndCloseButtons),
             ("Selectable trip form zoom pan and copy", checks.testSelectableTripFormZoomPanAndCopy),
+            ("Reimbursement form image export", checks.testReimbursementFormImageExport),
             ("Native invoice hover follows and dismisses", checks.testNativeInvoiceHoverPreviewFollowsAndDismisses),
             ("Rail arrival date defaults and overrides", checks.testRailArrivalDateDefaultsAndOverrides),
             ("Rail times defaults and SQLite compatibility", checks.testRailTimesDefaultsAndPersistence),
@@ -3936,6 +4387,13 @@ private func expectNoThrow<T>(_ action: @autoclosure () throws -> T, file: Stati
             ("Native PDF and image preview", checks.testNativePreviewLoadsPagesAndImages),
             ("Attachment copy batch rollback restart cleanup", checks.testImportCopiesFilesAndRollsBackInvalidBatch),
             ("Attachment-only print layout cropping and rail duplicates", checks.testAttachmentOnlyPrintLayout),
+            ("Utility batch PDF and invoice rename", checks.testUtilityBatchPDFAndInvoiceRename),
+            ("Utility PDF to Word", checks.testUtilityPDFToWord),
+            ("Native utility attachments drag and remove", checks.testNativeUtilityAttachmentsDragAndRemove),
+            ("Invoice import waits for confirmation", checks.testInvoiceImportWaitsForConfirmation),
+            ("Utility generate and merge Office files", checks.testUtilityGenerateAndMergeOfficeFiles),
+            ("Utility supplement Word keeps original content", checks.testUtilitySupplementWordKeepsOriginalContent),
+            ("Utility supplement Word fills last half page", checks.testUtilitySupplementWordFillsLastHalfPage),
             ("Export failure preserves existing file", checks.testExportFailurePreservesExistingFile)
         ]
         let selectedTests = tests.filter { test in

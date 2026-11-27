@@ -6,8 +6,7 @@ struct ReimbursementFormData: Equatable {
     var claim: Claim
     var date: String {
         let key = claim.reimbursementDates.sorted().last ?? DayKey.string(claim.updatedAt)
-        let parts = key.split(separator: "-")
-        return parts.count == 3 ? "\(parts[0])年\(parts[1])月\(parts[2])日" : key
+        return DayKey.chineseDisplay(key)
     }
     var purpose: String { claim.ledgerPurpose }
     var total: Int64 { claim.total }
@@ -31,6 +30,7 @@ struct ReimbursementFormPreview: View {
                 PreviewIconButton(title: "缩小", icon: "minus.magnifyingglass") { command = FormPreviewCommand(action: .zoomOut) }
                 PreviewIconButton(title: "放大", icon: "plus.magnifyingglass") { command = FormPreviewCommand(action: .zoomIn) }
                 PreviewIconButton(title: "适应窗口", icon: "arrow.down.right.and.arrow.up.left") { command = FormPreviewCommand(action: .fit) }
+                PreviewIconButton(title: "保存", icon: "square.and.arrow.down") { command = FormPreviewCommand(action: .saveImage) }
             }.padding(.trailing, 38)
             InteractiveReimbursementForm(data: ReimbursementFormData(claim: claim), command: command, close: close)
                 .clipShape(RoundedRectangle(cornerRadius: 9))
@@ -123,13 +123,10 @@ struct InteractiveReimbursementForm: NSViewRepresentable {
             view.document = ReimbursementFormPDF.document(data)
             view.fitDocument()
         }
+        view.claimTitle = data.claim.title
         if coordinator.commandID != command.id {
             coordinator.commandID = command.id
-            switch command.action {
-            case .fit: view.fitDocument()
-            case .zoomIn: view.zoom(by: 1.25, around: CGPoint(x: view.bounds.midX, y: view.bounds.midY))
-            case .zoomOut: view.zoom(by: 0.8, around: CGPoint(x: view.bounds.midX, y: view.bounds.midY))
-            }
+            view.perform(command.action)
         }
         view.closeAction = close
     }

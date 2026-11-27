@@ -1,0 +1,133 @@
+- generic [ref=e2]:
+  - complementary [ref=e3]:
+    - generic [ref=e5]:
+      - strong [ref=e6]: Reimbur
+      - generic [ref=e7]: 轻记报销
+    - navigation "主导航" [ref=e8]:
+      - button "首页" [ref=e9] [cursor=pointer]
+      - button "全部记录 0" [ref=e16] [cursor=pointer]:
+        - generic [ref=e21]: 全部记录
+        - generic [ref=e22]: "0"
+      - generic [ref=e23]:
+        - button "出差报销 0" [ref=e24] [cursor=pointer]:
+          - generic [ref=e30]: 出差报销
+          - generic [ref=e31]: "0"
+        - button "计日报销 0" [ref=e32] [cursor=pointer]:
+          - generic [ref=e37]: 计日报销
+          - generic [ref=e38]: "0"
+        - button "其他报销 0" [ref=e39] [cursor=pointer]:
+          - generic [ref=e45]: 其他报销
+          - generic [ref=e46]: "0"
+    - generic [ref=e48]:
+      - generic [ref=e49]: 轻记每一笔，安心每一天
+      - button "设置" [ref=e50] [cursor=pointer]
+      - button "收起" [ref=e56] [cursor=pointer]
+  - main [ref=e61]:
+    - generic [ref=e62]:
+      - generic [ref=e63]:
+        - generic [ref=e64]:
+          - heading "报销概览" [level=1] [ref=e65]
+          - paragraph [ref=e66]: 报销金额、发票与分类统计一目了然。
+        - generic [ref=e67]:
+          - generic [ref=e68]:
+            - generic [ref=e69]: 年份
+            - combobox "年份" [ref=e70]:
+              - option "所有年份" [selected]
+              - option "2026 年"
+          - generic [ref=e71]:
+            - generic [ref=e72]: 月份
+            - combobox "月份" [ref=e73]:
+              - option "所有月份" [selected]
+              - option "1 月"
+              - option "2 月"
+              - option "3 月"
+              - option "4 月"
+              - option "5 月"
+              - option "6 月"
+              - option "7 月"
+              - option "8 月"
+              - option "9 月"
+              - option "10 月"
+              - option "11 月"
+              - option "12 月"
+      - generic [ref=e74]:
+        - generic [ref=e75]:
+          - generic [ref=e80]: 报销天数
+          - generic [ref=e81]: 0天
+          - generic [ref=e82]: 按每条记录最大出差天数计算
+        - generic [ref=e83]:
+          - generic [ref=e89]: 报销总额
+          - generic [ref=e90]: ¥0.00
+          - generic [ref=e91]: 0 条有效记录
+        - generic [ref=e92]:
+          - generic [ref=e98]: 发票总额
+          - generic [ref=e99]: ¥0.00
+          - generic [ref=e100]: 仅统计发票票面金额
+        - generic [ref=e101]:
+          - generic [ref=e106]: 发票数量
+          - generic [ref=e107]: 0份
+          - generic [ref=e108]: 行程单与报销单不计入
+      - generic [ref=e109]:
+        - generic [ref=e110]:
+          - generic [ref=e112]:
+            - heading "月度报销金额" [level=2] [ref=e113]
+            - paragraph [ref=e114]: 以最近一笔记录所在月为末月，展示近 12 个月
+          - generic [ref=e117]:
+            - generic [ref=e118]:
+              - generic [ref=e119]: "0"
+              - generic [ref=e121]: 12月
+            - generic [ref=e122]:
+              - generic [ref=e123]: "0"
+              - generic [ref=e125]: 1月
+            - generic [ref=e126]:
+              - generic [ref=e127]: "0"
+              - generic [ref=e129]: 2月
+            - generic [ref=e130]:
+              - generic [ref=e131]: "0"
+              - generic [ref=e133]: 3月
+            - generic [ref=e134]:
+              - generic [ref=e135]: "0"
+              - generic [ref=e137]: 4月
+            - generic [ref=e138]:
+              - generic [ref=e139]: "0"
+              - generic [ref=e141]: 5月
+            - generic [ref=e142]:
+              - generic [ref=e143]: "0"
+              - generic [ref=e145]: 6月
+            - generic [ref=e146]:
+              - generic [ref=e147]: "0"
+              - generic [ref=e149]: 7月
+            - generic [ref=e150]:
+              - generic [ref=e151]: "0"
+              - generic [ref=e153]: 8月
+            - generic [ref=e154]:
+              - generic [ref=e155]: "0"
+              - generic [ref=e157]: 9月
+            - generic [ref=e158]:
+              - generic [ref=e159]: "0"
+              - generic [ref=e161]: 10月
+            - generic [ref=e162]:
+              - generic [ref=e163]: "0"
+              - generic [ref=e165]: 11月
+        - generic [ref=e166]:
+          - generic [ref=e168]:
+            - heading "报销状态分布" [level=2] [ref=e169]
+            - paragraph [ref=e170]: 按记录数统计
+          - generic [ref=e171]: 有报销记录后展示状态分布
+      - generic [ref=e174]:
+        - generic [ref=e176]:
+          - heading "分类统计" [level=2] [ref=e177]
+          - paragraph [ref=e178]: 出差、计日按首个报销日；其他及未选日期的记录按创建日
+        - generic [ref=e180]:
+          - generic [ref=e181]:
+            - strong [ref=e187]: 出差报销
+            - generic [ref=e188]: 0 条记录
+            - generic [ref=e189]: ¥0.00
+          - generic [ref=e190]:
+            - strong [ref=e195]: 计日报销
+            - generic [ref=e196]: 0 条记录
+            - generic [ref=e197]: ¥0.00
+          - generic [ref=e198]:
+            - strong [ref=e204]: 其他报销
+            - generic [ref=e205]: 0 条记录
+            - generic [ref=e206]: ¥0.00

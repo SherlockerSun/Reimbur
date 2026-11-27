@@ -120,7 +120,7 @@ struct SettingsView: View {
                         .font(.system(size: 11)).foregroundStyle(Palette.muted)
                 }
                 Card {
-                    SectionLabel(title: "关于 Reimbur · 轻记报销", subtitle: "版本 \(version) · 原生 macOS 软件")
+                    SectionLabel(title: "关于 Reimbur", subtitle: "版本 \(version) · 原生 macOS 软件")
                     Text("支持 macOS 14 及以上 · SwiftUI / SQLite / PDFKit").font(.system(size: 12))
                     Link("GitHub · github.com/SherlockerSun/Reimbur", destination: URL(string: "https://github.com/SherlockerSun/Reimbur")!)
                         .font(.system(size: 12)).foregroundStyle(Palette.accent)

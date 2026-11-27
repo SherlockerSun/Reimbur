@@ -133,11 +133,23 @@ struct Metric: View {
     var icon: String
     var emphasis = false
     var background: Color? = nil
+    var shortfall: String? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack { Text(title).font(.system(size: 11)); Spacer(); Image(systemName: icon) }
+            HStack(spacing: 4) {
+                Text(title).font(.system(size: 11)).fixedSize()
+                Spacer(minLength: 0)
+                if let shortfall {
+                    Text(shortfall).font(.system(size: 10, weight: .medium)).monospacedDigit()
+                        .lineLimit(1).minimumScaleFactor(0.65).foregroundStyle(.red)
+                        .help(shortfall)
+                } else {
+                    Image(systemName: icon)
+                }
+            }.frame(height: 16)
                 .foregroundStyle(emphasis ? .white.opacity(0.75) : Palette.muted)
             Text(value).font(.system(size: 21, weight: .semibold, design: .rounded)).monospacedDigit().minimumScaleFactor(0.6).lineLimit(1)
+                .frame(height: 26)
                 .foregroundStyle(emphasis ? .white : Palette.ink)
         }.padding(17).frame(maxWidth: .infinity, alignment: .leading)
             .background(background ?? (emphasis ? Palette.accent : .white), in: RoundedRectangle(cornerRadius: 12))
@@ -149,13 +161,21 @@ struct ReimbursementMetrics: View {
     var total: Int64
     var invoiceTotal: Int64
     var invoiceCount: Int
+    var showsInvoiceShortfall = false
+
+    private var invoiceShortfall: String? {
+        guard showsInvoiceShortfall, total > invoiceTotal else { return nil }
+        return "缺少 \(Money.format(total - invoiceTotal))"
+    }
+
     var body: some View {
         HStack(spacing: 12) {
             if let days {
                 Metric(title: "报销天数", value: "\(days) 天", icon: "calendar", background: Color(red: 0.88, green: 0.94, blue: 1))
             }
             Metric(title: "报销总额", value: Money.format(total), icon: "yensign.circle", background: Color(red: 0.92, green: 0.89, blue: 1))
-            Metric(title: "发票总额", value: Money.format(invoiceTotal), icon: "doc.text", background: Color(red: 1, green: 0.93, blue: 0.84))
+            Metric(title: "发票总额", value: Money.format(invoiceTotal), icon: "doc.text",
+                   background: Color(red: 1, green: 0.93, blue: 0.84), shortfall: invoiceShortfall)
             Metric(title: "发票数量", value: "\(invoiceCount) 份", icon: "square.stack", background: Color(red: 0.86, green: 0.96, blue: 0.95))
         }
     }

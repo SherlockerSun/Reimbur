@@ -1,0 +1,122 @@
+- generic [ref=f2e2]:
+  - complementary [ref=f2e3]:
+    - generic [ref=f2e5]:
+      - strong [ref=f2e6]: Reimbur
+      - generic [ref=f2e7]: 轻记报销
+    - navigation "主导航" [ref=f2e8]:
+      - button "首页" [ref=f2e9] [cursor=pointer]
+      - button "全部记录 1" [ref=f2e264] [cursor=pointer]:
+        - generic [ref=f2e21]: 全部记录
+        - generic [ref=f2e22]: "1"
+      - generic [ref=f2e23]:
+        - button "出差报销 1" [ref=f2e265] [cursor=pointer]:
+          - generic [ref=f2e30]: 出差报销
+          - generic [ref=f2e31]: "1"
+        - button "计日报销 0" [ref=f2e32] [cursor=pointer]:
+          - generic [ref=f2e37]: 计日报销
+          - generic [ref=f2e38]: "0"
+        - button "其他报销 0" [ref=f2e39] [cursor=pointer]:
+          - generic [ref=f2e45]: 其他报销
+          - generic [ref=f2e46]: "0"
+    - generic [ref=f2e48]:
+      - generic [ref=f2e49]: 轻记每一笔，安心每一天
+      - button "设置" [active] [ref=f2e50] [cursor=pointer]
+      - button "收起" [ref=f2e56] [cursor=pointer]
+  - main [ref=f2e61]:
+    - generic [ref=f2e62]:
+      - generic [ref=f2e989]:
+        - heading "设置" [level=1] [ref=f2e990]
+        - paragraph [ref=f2e991]: 偏好修改自动保存到这台电脑。
+      - generic [ref=f2e992]:
+        - generic [ref=f2e993]:
+          - generic [ref=f2e995]:
+            - heading "通用" [level=2] [ref=f2e996]
+            - paragraph [ref=f2e997]: 启动页面与关闭窗口行为
+          - generic [ref=f2e998]:
+            - generic [ref=f2e999]:
+              - generic [ref=f2e1000]: 启动页面
+              - combobox [ref=f2e1001]:
+                - option "首页" [selected]
+                - option "全部记录"
+            - generic [ref=f2e1002] [cursor=pointer]:
+              - checkbox "关闭窗口前确认 关闭软件时先显示确认窗口；关闭确认框中的“以后不再提醒”会同步关闭此选项。" [checked]
+              - generic [ref=f2e1004]:
+                - strong [ref=f2e1005]: 关闭窗口前确认
+                - generic [ref=f2e1006]: 关闭软件时先显示确认窗口；关闭确认框中的“以后不再提醒”会同步关闭此选项。
+        - generic [ref=f2e1007]:
+          - generic [ref=f2e1009]:
+            - heading "界面文字" [level=2] [ref=f2e1010]
+            - paragraph [ref=f2e1011]: 显示在左下角设置按钮上方，最多 14 字
+          - generic [ref=f2e1013]:
+            - generic [ref=f2e1014]: 设置按钮上方文字
+            - textbox "轻记每一笔，安心每一天" [ref=f2e1015]
+        - generic [ref=f2e1016]:
+          - generic [ref=f2e1018]:
+            - heading "默认值" [level=2] [ref=f2e1019]
+            - paragraph [ref=f2e1020]: 用于新建记录或添加费用；已有记录保留当前设置
+          - generic [ref=f2e1022]:
+            - generic [ref=f2e1023]:
+              - generic [ref=f2e1024]: 报销人
+              - textbox "多个姓名用逗号分隔" [ref=f2e1025]
+            - generic [ref=f2e1026]:
+              - generic [ref=f2e1027]: 出差补助 / 人天
+              - textbox "例如 50.00" [ref=f2e1028]: "50.00"
+            - generic [ref=f2e1029]:
+              - generic [ref=f2e1030]: 计日 / 天
+              - textbox "例如 30.00" [ref=f2e1031]: "30.00"
+            - generic [ref=f2e1032]:
+              - generic [ref=f2e1033]: 部门
+              - textbox "默认部门" [ref=f2e1034]
+            - generic [ref=f2e1035]:
+              - generic [ref=f2e1036]: 出差事由
+              - textbox "默认出差事由" [ref=f2e1037]
+            - generic [ref=f2e1038]:
+              - generic [ref=f2e1039]: 计日用途
+              - textbox "例如 招待费" [ref=f2e1040]: 招待费
+        - generic [ref=f2e1041]:
+          - generic [ref=f2e1043]:
+            - heading "附件命名" [level=2] [ref=f2e1044]
+            - paragraph [ref=f2e1045]: 上传后自动重命名，重复时自动添加 _1、_2 等后缀
+          - generic [ref=f2e1046]:
+            - generic [ref=f2e1047]:
+              - generic [ref=f2e1048]:
+                - generic [ref=f2e1049]: 发票命名格式
+                - 'textbox "{报销人}{发票号码}" [ref=f2e1050]'
+              - generic [ref=f2e1051]:
+                - generic [ref=f2e1052]: 行程单命名格式
+                - 'textbox "{报销人}{行程单号}" [ref=f2e1053]'
+            - generic [ref=f2e1054]: "可用字段：{报销人}、{发票号码}、{行程单号}、{报销名称}、{费用类型}、{原文件名}、{日期}"
+        - generic [ref=f2e1055]:
+          - generic [ref=f2e1057]:
+            - heading "打印发票" [level=2] [ref=f2e1058]
+            - paragraph [ref=f2e1059]: 仅导出报销单、发票与行程单，不添加文字说明
+          - generic [ref=f2e1060]:
+            - generic [ref=f2e1061]: 每页上下各一张，火车票连续打印两份；行程单自动裁切底部空白，PDF 的全部页面均保留。
+            - generic [ref=f2e1062]:
+              - generic [ref=f2e1063]: 共 1 条记录 · 0 份发票
+              - button "打印全部发票" [ref=f2e1064] [cursor=pointer]
+              - button "导出发票" [ref=f2e1070] [cursor=pointer]
+        - generic [ref=f2e1074]:
+          - generic [ref=f2e1076]:
+            - heading "数据与存储" [level=2] [ref=f2e1077]
+            - paragraph [ref=f2e1078]: SQLite 本地数据库；发票、行程单与报销单保留独立副本
+          - generic [ref=f2e1079]:
+            - generic [ref=f2e1080]:
+              - generic [ref=f2e1081]: 数据存储路径
+              - generic [ref=f2e1082]: 浏览器预览模式
+            - generic [ref=f2e1083]:
+              - generic [ref=f2e1084]: 数据库文件
+              - generic [ref=f2e1085]: localStorage
+            - generic [ref=f2e1086]:
+              - button "复制路径" [ref=f2e1087] [cursor=pointer]
+              - button "打开数据目录" [ref=f2e1092] [cursor=pointer]
+            - generic [ref=f2e1096]: 备份时先退出软件，再复制整个数据文件夹；恢复时整体还原。
+        - generic [ref=f2e1097]:
+          - generic [ref=f2e1099]:
+            - heading "关于 Reimbur · 轻记报销" [level=2] [ref=f2e1100]
+            - paragraph [ref=f2e1101]: 版本 1.0.0-dev · Windows 软件
+          - generic [ref=f2e1103]:
+            - generic [ref=f2e1104]:
+              - strong [ref=f2e1105]: 支持 Windows 10/11 · Electron / SQLite / PDF.js
+              - paragraph [ref=f2e1106]: 数据仅保存在本机，修改自动保存。票面金额自动识别并支持手动修改，未识别时请补填；行程单不计入发票统计。
+            - button "GitHub · SherlockerSun/Reimbur" [ref=f2e1107] [cursor=pointer]

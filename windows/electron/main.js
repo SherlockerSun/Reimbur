@@ -5,20 +5,22 @@ const path = require('path');
 const { execFile } = require('child_process');
 const { promisify } = require('util');
 const initSqlJs = require('sql.js');
-const XLSX = require('xlsx');
+const { createLedgerXlsx } = require('./ledger-xlsx');
 const archiver = require('archiver');
 const Tesseract = require('tesseract.js');
-const {
-  Document, Packer, Paragraph, ImageRun, Table, TableRow, TableCell,
-  WidthType, AlignmentType, BorderStyle, VerticalAlign
-} = require('docx');
+const { createPrintDocx } = require('./print-docx');
+const { registerUtilityIpc } = require('./utility-tools');
 
 let mainWindow = null;
 let database = null;
+let databaseError = '';
+let databaseWrites = Promise.resolve();
 let databasePath = '';
 let attachmentRoot = '';
 let sqlModulePromise = null;
 let ocrWorkerPromise = null;
+let allowWindowClose = false;
+let closePromptOpen = false;
 const execFileAsync = promisify(execFile);
 
 function dataRoot() {
@@ -56,7 +58,7 @@ function ocrWorkerPath() {
 }
 
 function ocrCachePath() {
-  const cache = path.join(app.getPath('userData'), 'ocr-cache');
+  const cache = path.join(app.getPath('userData'), 'ocr-cache-v6');
   fs.mkdirSync(cache, { recursive: true });
   return cache;
 }
@@ -99,6 +101,7 @@ async function openDatabase() {
 }
 
 function listClaims() {
+  if (!database) return [];
   const result = database.exec('SELECT payload FROM claims ORDER BY updated_at DESC');
   if (!result.length) return [];
   const index = result[0].columns.indexOf('payload');
@@ -113,29 +116,41 @@ async function saveClaim(payload) {
   const claim = JSON.parse(JSON.stringify(payload));
   claim.updatedAt = new Date().toISOString();
   const blob = Buffer.from(JSON.stringify(claim), 'utf8');
-  database.run(
+  await writeDatabase(() => database.run(
     'INSERT INTO claims(id,title,kind,updated_at,payload) VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,kind=excluded.kind,updated_at=excluded.updated_at,payload=excluded.payload',
     [String(claim.id), String(claim.title || ''), String(claim.kind || ''), Date.parse(claim.updatedAt), blob]
-  );
-  await persistDatabase();
+  ));
   return claim;
 }
 
 async function deleteClaims(ids) {
-  database.run('BEGIN IMMEDIATE');
-  try {
+  await writeDatabase(() => {
     for (const id of ids || []) database.run('DELETE FROM claims WHERE id=?', [String(id)]);
-    database.run('COMMIT');
-    await persistDatabase();
-  } catch (error) {
-    database.run('ROLLBACK');
-    throw error;
-  }
+  });
+}
+
+function writeDatabase(change) {
+  const writing = databaseWrites.then(async () => {
+    if (!database) throw new Error('数据库尚未就绪，无法保存。');
+    const previous = database.export();
+    try {
+      change();
+      await persistDatabase();
+    } catch (error) {
+      const SQL = await getSql();
+      database.close();
+      database = new SQL.Database(previous);
+      throw error;
+    }
+  });
+  databaseWrites = writing.catch(() => {});
+  return writing;
 }
 
 function insideAttachmentRoot(relative) {
+  if (!relative) return null;
   const resolved = path.resolve(attachmentRoot, String(relative || ''));
-  return resolved === attachmentRoot || resolved.startsWith(attachmentRoot + path.sep) ? resolved : null;
+  return resolved.startsWith(attachmentRoot + path.sep) ? resolved : null;
 }
 
 function mimeFor(file) {
@@ -155,14 +170,56 @@ function mimeFor(file) {
   }
 }
 
+async function attachmentImagePreview(file, mime) {
+  const image = nativeImage.createFromPath(file);
+  if (!image.isEmpty()) return image.toDataURL();
+  if (!/^image\/(heic|heif|tiff)$/.test(mime)) return null;
+  const temporary = await fsp.mkdtemp(path.join(app.getPath('temp'), 'reimbur-image-'));
+  const output = path.join(temporary, 'preview.png');
+  try {
+    if (process.platform === 'win32') {
+      const literal = value => "'" + value.replaceAll("'", "''") + "'";
+      const script = `
+        Add-Type -AssemblyName PresentationCore
+        $inputStream = [System.IO.File]::OpenRead(${literal(file)})
+        try {
+          $frame = [System.Windows.Media.Imaging.BitmapDecoder]::Create($inputStream, 'PreservePixelFormat', 'OnLoad').Frames[0]
+          $encoder = New-Object System.Windows.Media.Imaging.PngBitmapEncoder
+          $encoder.Frames.Add($frame)
+          $outputStream = [System.IO.File]::Create(${literal(output)})
+          try { $encoder.Save($outputStream) } finally { $outputStream.Dispose() }
+        } finally { $inputStream.Dispose() }
+      `;
+      await execFileAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { windowsHide: true });
+    } else if (process.platform === 'darwin') {
+      await execFileAsync('sips', ['-s', 'format', 'png', file, '--out', output]);
+    } else {
+      return null;
+    }
+    return `data:image/png;base64,${(await fsp.readFile(output)).toString('base64')}`;
+  } catch {
+    throw new Error(`无法读取图片 ${path.basename(file)}。请确认系统支持该图片格式，或选择 PNG、JPEG 图片。`);
+  } finally {
+    await fsp.rm(temporary, { recursive: true, force: true });
+  }
+}
+
 function createWindow() {
+  allowWindowClose = false;
+  closePromptOpen = false;
+  const windowsTitleBar = process.platform === 'win32' ? {
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#1e3040', symbolColor: '#f4f7fb', height: 36 }
+  } : {};
   mainWindow = new BrowserWindow({
     width: 1440,
-    height: 920,
-    minWidth: 1120,
-    minHeight: 700,
+    height: 940,
+    minWidth: 1180,
+    minHeight: 760,
     backgroundColor: '#f4f7fb',
-    title: 'Reimbur · 轻记报销',
+    title: 'Reimbur',
+    icon: path.join(__dirname, '..', 'assets', 'icon.png'),
+    ...windowsTitleBar,
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -173,6 +230,16 @@ function createWindow() {
     }
   });
   mainWindow.loadFile(path.join(__dirname, '..', 'src', 'index.html'));
+  mainWindow.webContents.on('did-finish-load', () => {
+    if (closePromptOpen) mainWindow.webContents.send('window:close-confirmation-requested');
+  });
+  mainWindow.on('close', event => {
+    if (allowWindowClose || process.env.REIMBUR_SMOKE_SCREENSHOT) return;
+    event.preventDefault();
+    if (closePromptOpen) return;
+    closePromptOpen = true;
+    mainWindow.webContents.send('window:close-confirmation-requested');
+  });
   mainWindow.on('closed', () => { mainWindow = null; });
   if (process.env.REIMBUR_SMOKE_SCREENSHOT) {
     mainWindow.webContents.once('did-finish-load', async () => {
@@ -221,8 +288,8 @@ function makeMenu() {
       label: '文件',
       submenu: [
         { label: '新建出差报销', accelerator: 'CmdOrCtrl+1', click: () => mainWindow?.webContents.send('menu:new', '出差') },
-        { label: '新建餐补报销', accelerator: 'CmdOrCtrl+2', click: () => mainWindow?.webContents.send('menu:new', '餐补') },
-        { label: '新建补贴报销', accelerator: 'CmdOrCtrl+3', click: () => mainWindow?.webContents.send('menu:new', '补助') },
+        { label: '新建计日报销', accelerator: 'CmdOrCtrl+2', click: () => mainWindow?.webContents.send('menu:new', '餐补') },
+        { label: '新建抵扣报销', accelerator: 'CmdOrCtrl+3', click: () => mainWindow?.webContents.send('menu:new', '补助') },
         { type: 'separator' },
         { label: '设置', accelerator: 'CmdOrCtrl+,', click: () => mainWindow?.webContents.send('menu:settings') },
         { role: 'quit', label: '退出' }
@@ -248,11 +315,77 @@ function makeMenu() {
   ]);
 }
 
+async function renderFormImage(markup) {
+  const surface = new BrowserWindow({
+    show: false, frame: false, useContentSize: true, backgroundColor: '#ffffff',
+    webPreferences: { offscreen: true, backgroundThrottling: false, sandbox: true }
+  });
+  try {
+    await surface.loadFile(path.join(__dirname, '..', 'src', 'form-image.html'));
+    const { width, height } = await surface.webContents.executeJavaScript(`
+      (async () => {
+        document.body.innerHTML = ${JSON.stringify(markup)};
+        const paper = document.body.firstElementChild;
+        await document.fonts.ready;
+        return { width: paper.offsetWidth, height: paper.offsetHeight };
+      })()
+    `);
+    const scale = Math.min(2, 8192 / Math.max(width, height));
+    const pixelWidth = Math.ceil(width * scale), pixelHeight = Math.ceil(height * scale);
+    surface.setContentSize(pixelWidth, pixelHeight);
+    surface.webContents.setZoomFactor(scale);
+    await surface.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+    const image = await surface.webContents.capturePage({ x: 0, y: 0, width: pixelWidth, height: pixelHeight });
+    if (image.isEmpty()) throw new Error('无法生成报销单图片。');
+    return image.toPNG();
+  } finally {
+    surface.destroy();
+  }
+}
+
+async function storeAttachments(sources) {
+  const imported = [];
+  const createdFolders = [];
+  try {
+    for (const source of sources) {
+      const id = uuid();
+      const original = path.basename(source);
+      const folder = path.join(attachmentRoot, id);
+      await fsp.mkdir(folder, { recursive: true });
+      createdFolders.push(folder);
+      const storedName = `${id}/${original}`;
+      await fsp.copyFile(source, path.join(attachmentRoot, storedName));
+      imported.push({
+        id,
+        name: original,
+        storedName,
+        amount: 0,
+        pageCount: 1,
+        number: null,
+        sourceName: original,
+        mime: mimeFor(source)
+      });
+    }
+    return imported;
+  } catch (error) {
+    await Promise.allSettled(createdFolders.map(folder => fsp.rm(folder, { recursive: true, force: true })));
+    throw error;
+  }
+}
+
 function registerIpc() {
+  registerUtilityIpc({
+    ipcMain, dialog, shell, nativeImage, getWindow: () => mainWindow, storeAttachments,
+    readInvoice: async file => {
+      const mime = mimeFor(file);
+      const previewDataUrl = mime.startsWith('image/') ? await attachmentImagePreview(file, mime) : null;
+      return { data: await fsp.readFile(file), mime, previewDataUrl };
+    }
+  });
   ipcMain.handle('db:list', () => listClaims());
   ipcMain.handle('claim:save', (_event, claim) => saveClaim(claim));
   ipcMain.handle('claim:delete', (_event, ids) => deleteClaims(ids));
-  ipcMain.handle('system:data-path', () => ({ root: dataRoot(), database: databasePath, attachments: attachmentRoot }));
+  ipcMain.handle('system:data-path', () => ({ root: dataRoot(), database: databasePath, attachments: attachmentRoot, ready: Boolean(database), error: databaseError }));
   ipcMain.handle('system:open-data-dir', () => shell.openPath(dataRoot()));
   ipcMain.handle('system:copy', (_event, text) => { clipboard.writeText(String(text || '')); return true; });
   ipcMain.handle('system:open-external', (_event, url) => {
@@ -260,44 +393,57 @@ function registerIpc() {
     return shell.openExternal(url);
   });
 
+  ipcMain.handle('window:close-confirmation-response', async (event, close) => {
+    const window = mainWindow;
+    if (!closePromptOpen || event.sender !== window?.webContents) return false;
+    if (close === true) await databaseWrites;
+    closePromptOpen = false;
+    if (close !== true) return true;
+    allowWindowClose = true;
+    setImmediate(() => {
+      if (!window.isDestroyed()) window.close();
+    });
+    return true;
+  });
+
+  ipcMain.handle('form:save-image', async (event, { title, markup }) => {
+    if (event.sender !== mainWindow?.webContents || typeof markup !== 'string' ||
+        !/^<div class="(?:trip-form-paper|reimbursement-paper)"[ >]/.test(markup)) {
+      throw new Error('找不到要保存的报销单。');
+    }
+    const result = await dialog.showSaveDialog(mainWindow, {
+      title: '保存报销单图片',
+      defaultPath: `${safeStem(title)}-报销单.png`,
+      filters: [{ name: 'PNG 图片', extensions: ['png'] }]
+    });
+    if (result.canceled || !result.filePath) return null;
+    const destination = /\.png$/i.test(result.filePath) ? result.filePath : `${result.filePath}.png`;
+    const buffer = await renderFormImage(markup);
+    const temporary = `${destination}.${uuid()}.tmp`;
+    try {
+      await fsp.writeFile(temporary, buffer);
+      await fsp.rename(temporary, destination);
+    } finally {
+      await fsp.rm(temporary, { force: true }).catch(() => {});
+    }
+    return destination;
+  });
+
   ipcMain.handle('attachment:import', async (_event, options = {}) => {
-    const extensions = options.itineraryOnly
-      ? ['pdf', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'tif', 'tiff', 'heic', 'heif']
-      : ['pdf', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'tif', 'tiff', 'heic', 'heif'];
     const owner = BrowserWindow.getFocusedWindow() || mainWindow;
+    const images = ['png', 'jpg', 'jpeg', 'heic', 'heif', 'tif', 'tiff', 'bmp', 'gif'];
+    const filters = options.coverImage
+      ? [{ name: '图片文件', extensions: images }]
+      : [{ name: 'PDF 文件', extensions: ['pdf'] }];
     const result = await dialog.showOpenDialog(owner, {
       title: options.title || '导入发票',
-      properties: ['openFile', 'multiSelections'],
-      filters: [{ name: '发票与行程单', extensions }]
+      properties: options.single ? ['openFile'] : ['openFile', 'multiSelections'],
+      filters
     });
     if (result.canceled) return [];
-    const imported = [];
-    const createdFolders = [];
-    try {
-      for (const source of result.filePaths) {
-        const id = uuid();
-        const original = path.basename(source);
-        const folder = path.join(attachmentRoot, id);
-        await fsp.mkdir(folder, { recursive: true });
-        createdFolders.push(folder);
-        const storedName = `${id}/${original}`;
-        await fsp.copyFile(source, path.join(attachmentRoot, storedName));
-        imported.push({
-          id,
-          name: original,
-          storedName,
-          amount: 0,
-          pageCount: 1,
-          number: null,
-          sourceName: original,
-          mime: mimeFor(source)
-        });
-      }
-      return imported;
-    } catch (error) {
-      await Promise.allSettled(createdFolders.map(folder => fsp.rm(folder, { recursive: true, force: true })));
-      throw error;
-    }
+    const invalid = result.filePaths.find(source => !filters[0].extensions.includes(path.extname(source).slice(1).toLowerCase()));
+    if (invalid) throw new Error(`不支持的${options.coverImage ? '图片' : 'PDF'}文件：${path.basename(invalid)}`);
+    return storeAttachments(result.filePaths);
   });
 
   ipcMain.handle('attachment:read', async (_event, storedName) => {
@@ -306,8 +452,7 @@ function registerIpc() {
     const mime = mimeFor(file);
     let previewDataUrl = null;
     if (/^image\//.test(mime)) {
-      const image = nativeImage.createFromPath(file);
-      if (!image.isEmpty()) previewDataUrl = image.toDataURL();
+      previewDataUrl = await attachmentImagePreview(file, mime);
     }
     return { data: await fsp.readFile(file), mime, name: path.basename(file), previewDataUrl };
   });
@@ -319,7 +464,8 @@ function registerIpc() {
     try {
       const worker = await getOcrWorker();
       const pages = [];
-      if (storedFile) {
+      const storedIsPdf = storedFile && path.extname(storedFile).toLowerCase() === '.pdf';
+      if (storedFile && !storedIsPdf) {
         let result = await worker.recognize(storedFile);
         if (!result?.data?.text) {
           const image = nativeImage.createFromPath(storedFile);
@@ -372,40 +518,57 @@ function registerIpc() {
     const file = insideAttachmentRoot(storedName);
     if (!file) return false;
     const folder = path.dirname(file);
-    await fsp.rm(folder, { recursive: true, force: true });
+    if (folder === attachmentRoot) await fsp.unlink(file).catch(error => { if (error.code !== 'ENOENT') throw error; });
+    else await fsp.rm(folder, { recursive: true, force: true });
     return true;
   });
 
-  ipcMain.handle('attachment:export-zip', async (_event, { defaultName, files }) => {
+  ipcMain.handle('attachment:export-zip', async (_event, { defaultName, folder, files }) => {
     const result = await dialog.showSaveDialog(mainWindow, {
-      title: '导出发票',
+      title: '导出发票（含行程单）',
       defaultPath: `${safeStem(defaultName)}.zip`,
       filters: [{ name: 'ZIP 压缩包', extensions: ['zip'] }]
     });
     if (result.canceled || !result.filePath) return null;
-    await new Promise((resolve, reject) => {
-      const output = fs.createWriteStream(result.filePath);
-      const archive = archiver('zip', { zlib: { level: 9 } });
-      output.on('close', resolve);
-      archive.on('error', reject);
-      archive.pipe(output);
-      const used = new Set();
-      for (const item of files || []) {
-        const file = insideAttachmentRoot(item.storedName);
-        if (!file || !fs.existsSync(file)) continue;
-        let name = safeStem(path.basename(item.name || path.basename(file)), '附件');
-        const ext = path.extname(path.basename(file));
-        if (!path.extname(name)) name += ext;
-        let candidate = name, index = 1;
-        while (used.has(candidate.toLowerCase())) {
-          const suffix = path.extname(name);
-          candidate = `${path.basename(name, suffix)}_${index++}${suffix}`;
-        }
-        used.add(candidate.toLowerCase());
-        archive.file(file, { name: candidate });
-      }
-      archive.finalize();
+    const sources = (files || []).map(item => {
+      const file = insideAttachmentRoot(item.storedName);
+      if (!file || !fs.existsSync(file)) throw new Error(`附件文件不存在：${item.name || item.storedName}`);
+      return { item, file };
     });
+    const temporary = `${result.filePath}.${uuid()}.tmp`;
+    try {
+      await new Promise((resolve, reject) => {
+        const output = fs.createWriteStream(temporary);
+        const archive = archiver('zip', { zlib: { level: 9 } });
+        const fail = error => {
+          archive.abort();
+          output.destroy();
+          reject(error);
+        };
+        output.on('close', resolve);
+        output.on('error', fail);
+        archive.on('error', fail);
+        archive.on('warning', fail);
+        archive.pipe(output);
+        const used = new Set();
+        for (const { item, file } of sources) {
+          const display = path.basename(item.name || path.basename(file));
+          const ext = path.extname(path.basename(file));
+          const name = safeStem(path.basename(display, path.extname(display)), '附件') + ext;
+          let candidate = name, index = 1;
+          while (used.has(candidate.toLowerCase())) {
+            const suffix = path.extname(name);
+            candidate = `${path.basename(name, suffix)}_${index++}${suffix}`;
+          }
+          used.add(candidate.toLowerCase());
+          archive.file(file, { name: folder ? `${safeStem(folder)}/${candidate}` : candidate });
+        }
+        archive.finalize().catch(fail);
+      });
+      await fsp.rename(temporary, result.filePath);
+    } finally {
+      await fsp.rm(temporary, { force: true }).catch(() => {});
+    }
     return result.filePath;
   });
 
@@ -416,23 +579,14 @@ function registerIpc() {
       filters: [{ name: 'Excel 工作簿', extensions: ['xlsx'] }]
     });
     if (result.canceled || !result.filePath) return null;
-    const headers = ['序号', '日期', '姓名', '发票号码', '金额（元）', '报销单金额', '明细', '用途'];
-    const data = [headers, ...(rows || []).map((row, index) => [
-      index + 1,
-      row.date || '',
-      row.claimant || '',
-      row.number || '',
-      Number(row.invoiceAmount || 0) / 100,
-      Number(row.reimbursementAmount || 0) / 100,
-      row.detail || '',
-      row.purpose || ''
-    ])];
-    const worksheet = XLSX.utils.aoa_to_sheet(data);
-    worksheet['!cols'] = [7, 14, 14, 27, 15, 15, 24, 24].map(wch => ({ wch }));
-    worksheet['!freeze'] = { xSplit: 0, ySplit: 1 };
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, '报销清单');
-    XLSX.writeFile(workbook, result.filePath, { bookType: 'xlsx', compression: true });
+    const buffer = createLedgerXlsx(rows || []);
+    const temporary = `${result.filePath}.${uuid()}.tmp`;
+    try {
+      await fsp.writeFile(temporary, buffer);
+      await fsp.rename(temporary, result.filePath);
+    } finally {
+      await fsp.rm(temporary, { force: true }).catch(() => {});
+    }
     return result.filePath;
   });
 
@@ -443,36 +597,14 @@ function registerIpc() {
       filters: [{ name: 'Word 文档', extensions: ['docx'] }]
     });
     if (result.canceled || !result.filePath) return null;
-    const valid = (pages || []).filter(page => page && page.dataUrl);
-    const sections = [];
-    for (let index = 0; index < valid.length; index += 2) {
-      const pair = valid.slice(index, index + 2);
-      const rows = pair.map(page => new TableRow({
-        children: [new TableCell({
-          verticalAlign: VerticalAlign.CENTER,
-          margins: { top: 80, bottom: 80, left: 80, right: 80 },
-          borders: {
-            top: { style: BorderStyle.NONE }, bottom: { style: BorderStyle.NONE },
-            left: { style: BorderStyle.NONE }, right: { style: BorderStyle.NONE }
-          },
-          children: [new Paragraph({
-            alignment: AlignmentType.CENTER,
-            children: [new ImageRun({
-              data: Buffer.from(String(page.dataUrl).split(',')[1] || '', 'base64'),
-              transformation: { width: Number(page.width || 690), height: Math.max(120, Math.min(350, Number(page.height || 350))) }
-            })]
-          })]
-        })]
-      }));
-      sections.push({
-        properties: { page: { margin: { top: 360, right: 360, bottom: 360, left: 360 } } },
-        children: [new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows })]
-      });
+    const buffer = await createPrintDocx(pages);
+    const temporary = `${result.filePath}.${uuid()}.tmp`;
+    try {
+      await fsp.writeFile(temporary, buffer);
+      await fsp.rename(temporary, result.filePath);
+    } finally {
+      await fsp.rm(temporary, { force: true }).catch(() => {});
     }
-    if (!sections.length) sections.push({ children: [new Paragraph('没有可打印的附件')] });
-    const document = new Document({ sections });
-    const buffer = await Packer.toBuffer(document);
-    await fsp.writeFile(result.filePath, buffer);
     return result.filePath;
   });
 
@@ -480,7 +612,15 @@ function registerIpc() {
 }
 
 app.whenReady().then(async () => {
-  await openDatabase();
+  if (process.platform === 'win32') app.setAppUserModelId('com.reimbur.windows');
+  try {
+    await openDatabase();
+  } catch (error) {
+    database?.close();
+    database = null;
+    databaseError = error.message || String(error);
+    console.error(error);
+  }
   registerIpc();
   Menu.setApplicationMenu(makeMenu());
   createWindow();
@@ -491,7 +631,7 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
-app.on('before-quit', () => {
+app.on('will-quit', () => {
   try { database?.close(); } catch (_) {}
   ocrWorkerPromise?.then(worker => worker.terminate()).catch(() => {});
 });

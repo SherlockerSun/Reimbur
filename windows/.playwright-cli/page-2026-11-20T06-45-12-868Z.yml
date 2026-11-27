@@ -1,0 +1,66 @@
+- generic [ref=e2]:
+  - complementary [ref=e3]:
+    - generic [ref=e5]:
+      - strong [ref=e6]: Reimbur
+      - generic [ref=e7]: 轻记报销
+    - navigation "主导航" [ref=e8]:
+      - button "首页" [ref=e9] [cursor=pointer]
+      - button "全部记录 0" [ref=e16] [cursor=pointer]:
+        - generic [ref=e21]: 全部记录
+        - generic [ref=e22]: "0"
+      - generic [ref=e23]:
+        - button "出差报销 0" [active] [ref=e24] [cursor=pointer]:
+          - generic [ref=e30]: 出差报销
+          - generic [ref=e31]: "0"
+        - button "计日报销 0" [ref=e32] [cursor=pointer]:
+          - generic [ref=e37]: 计日报销
+          - generic [ref=e38]: "0"
+        - button "其他报销 0" [ref=e39] [cursor=pointer]:
+          - generic [ref=e45]: 其他报销
+          - generic [ref=e46]: "0"
+    - generic [ref=e48]:
+      - generic [ref=e49]: 轻记每一笔，安心每一天
+      - button "设置" [ref=e50] [cursor=pointer]
+      - button "收起" [ref=e56] [cursor=pointer]
+  - complementary [ref=e197]:
+    - generic [ref=e198]:
+      - generic [ref=e199]:
+        - strong [ref=e200]: 出差报销
+        - generic [ref=e201]: 0 条记录
+      - button "新建报销" [ref=e202] [cursor=pointer]
+      - button "批量删除" [ref=e205] [cursor=pointer]
+    - generic [ref=e210]:
+      - searchbox "搜索名称、人员或备注" [ref=e211]
+      - generic [ref=e212]:
+        - combobox "年份筛选" [ref=e213]:
+          - option "所有年份" [selected]
+          - option "2026 年"
+        - combobox "月份筛选" [ref=e214]:
+          - option "所有月份" [selected]
+    - generic [ref=e215]:
+      - generic [ref=e216]:
+        - button "未报销 0 条" [expanded] [ref=e217] [cursor=pointer]:
+          - strong [ref=e222]: 未报销
+          - generic [ref=e223]: 0 条
+        - generic [ref=e224]: 此分类暂无记录
+      - generic [ref=e226]:
+        - button "待审批 0 条" [expanded] [ref=e227] [cursor=pointer]:
+          - strong [ref=e232]: 待审批
+          - generic [ref=e233]: 0 条
+        - generic [ref=e234]: 此分类暂无记录
+      - generic [ref=e236]:
+        - button "已归档 0 条" [expanded] [ref=e237] [cursor=pointer]:
+          - strong [ref=e242]: 已归档
+          - generic [ref=e243]: 0 条
+        - generic [ref=e244]: 此分类暂无记录
+  - main [ref=e61]:
+    - button "收起报销记录列表" [expanded] [ref=e246] [cursor=pointer]
+    - generic [ref=e62]:
+      - generic [ref=e249]:
+        - generic [ref=e250]:
+          - generic [ref=e251]: 出差报销
+          - heading "出差报销记录" [level=1] [ref=e252]
+        - button "+ 新建出差报销" [ref=e254] [cursor=pointer]
+      - generic [ref=e256]:
+        - heading "还没有出差报销记录" [level=2] [ref=e262]
+        - paragraph [ref=e263]: 点击右上角按钮创建第一条记录。
